@@ -23,5 +23,9 @@ classifiers = [
   "Topic :: Games/Entertainment :: Board Games",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Sciddie/skyjo-pro-bot"
+Repository = "https://github.com/Sciddie/skyjo-pro-bot"
+
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -63,7 +63,7 @@ Every upgrade was validated on seat-rotated identical decks:
 Requires **Python 3.10+** (zero external dependencies).
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Sciddie/skyjo-pro-bot.git
 cd skyjo-pro-bot
 pip install -e .
 ```
