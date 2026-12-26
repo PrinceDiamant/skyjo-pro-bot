@@ -1,8 +1,8 @@
-# Skyjo Bot AI — Profi (`D6+S4`) & Godmode (Python)
+# skyjo-pro-bot — Profi (`D6+S4`) & Godmode (Python)
 
-An empirically verified, zero-dependency Python implementation of a high-strength **Skyjo** bot algorithm — developed and validated across **250,000+ paired mirrored-deck simulations** (2-player & 4-player, 100-point & fixed-round modes).
+An empirically optimized, **zero-dependency** Python bot algorithm for **Skyjo** — built with **exact 1-ply Expectimax** and a clean, fully explainable heuristic evaluation function (no neural network or ML framework required).
 
-Every major strategic component was isolated, stress-tested for evolutionary stability (both `1 vs. 3` and `3 vs. 1`), and verified at **4.5σ to 8.0σ statistical significance** against textbook heuristics, published Skyjo bots, and flat PIMC rollouts.
+Developed and validated across **250,000+ paired mirrored-deck simulations** (2-player & 4-player, 100-point & fixed-round modes). Every major strategic component was isolated, stress-tested for evolutionary stability (both `1 vs. 3` and `3 vs. 1`), and verified at **4.5σ to 8.0σ statistical significance** against textbook heuristics, published Skyjo bots, and flat PIMC rollouts.
 
 ---
 
@@ -64,7 +64,7 @@ Requires **Python 3.10+** (zero external dependencies).
 
 ```bash
 git clone <your-repo-url>
-cd skyjo-bot
+cd skyjo-pro-bot
 pip install -e .
 ```
 
