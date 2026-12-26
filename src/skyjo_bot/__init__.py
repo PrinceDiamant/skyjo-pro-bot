@@ -12,7 +12,6 @@ from .bot import (
     compute_smart_flip_priority,
     create_adaptive_bot_config,
     get_bot_config,
-    get_unseen_deck_distribution,
 )
 from .engine import (
     Action,
@@ -66,7 +65,6 @@ __all__ = [
     "create_game_state",
     "get_bot_config",
     "get_total_board_score",
-    "get_unseen_deck_distribution",
     "get_visible_score",
     "sanitize_state_for_player",
     "start_new_round",

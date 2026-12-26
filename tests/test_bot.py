@@ -175,7 +175,9 @@ class TestSkyjoEngineAndBot(unittest.TestCase):
 
         self.assertLess(totals["profi"], totals["easy"])
         self.assertLess(totals["godmode"], totals["easy"])
-        self.assertEqual(get_bot_config("adaptive:1.0").card_counting_blend, 1.0)
+        self.assertEqual(get_bot_config("adaptive:1.0").two_ply_weight, 0.85)
+        self.assertTrue(get_bot_config("adaptive:1.0").use_exact_endgame)
+        self.assertEqual(get_bot_config("adaptive:1.0").exact_denial_weight, 0.85)
         self.assertEqual(get_bot_config("adaptive:0.0").hidden_value_normal, 6.4)
 
 
