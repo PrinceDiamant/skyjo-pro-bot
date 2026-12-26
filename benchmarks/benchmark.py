@@ -30,6 +30,7 @@ TEXTBOOK_BASELINE = BotConfig(
     discard_min_gain=2.5,
     use_expectimax_draw=False,
     two_ply_weight=0.0,
+    three_ply_gamma=0.0,
     use_exact_endgame=False,
     exact_denial_weight=0.0,
     use_smart_hidden_tactics=False,
@@ -122,8 +123,8 @@ def main() -> None:
         ("Profi (D6+S4) vs. Easy", profi, easy),
         ("Profi (D6+S4) vs. Medium", profi, medium),
         ("Profi (D6+S4) vs. Textbook 5.07", profi, TEXTBOOK_BASELINE),
-        ("Godmode v2 vs. Profi (D6+S4)", godmode, profi),
-        ("Godmode v2 vs. Textbook 5.07", godmode, TEXTBOOK_BASELINE),
+        ("Godmode v3 (3-Ply) vs. Profi", godmode, profi),
+        ("Godmode v3 (3-Ply) vs. Textbook", godmode, TEXTBOOK_BASELINE),
     ]
     for label, hero, opp in matchups:
         wr, z, diff = run_mirrored_matchup(hero, opp, args.players, args.pairs)

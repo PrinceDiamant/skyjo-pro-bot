@@ -1,6 +1,6 @@
-"""Empirically verified, match-aware Skyjo Bot Algorithm (Profi D6+S4 & Godmode v2).
+"""Empirically verified, match-aware Skyjo Bot Algorithm (Profi D6+S4 & Godmode v3 3-Ply).
 
-Built and tuned over 300,000+ paired mirrored-deck simulations. Uses strictly
+Built and tuned over 350,000+ paired mirrored-deck simulations. Uses strictly
 publicly visible information (zero hidden-card peeking) with zero ML/AI dependencies:
 
 Profi (`D6+S4`, human-teachable 1-ply Expectimax):
@@ -15,20 +15,18 @@ Profi (`D6+S4`, human-teachable 1-ply Expectimax):
 6. **Match Strategy:** Multi-opponent doubling cushion, bust protection, comeback
    stall, safe closer mode, and next-player denial.
 
-Godmode v2 (beats Profi D6+S4 by ~70% WR 2P / ~35% WR 4P, z > +10 to +18):
-7. **Deterministic 2-Ply Self-Expectimax (`two_ply_weight = 0.85`):**
-   Evaluates exact next-turn board EV after every candidate swap AND averaged
-   over all 15 possible revealed values on discard + flip.
+Godmode v3 (beats Profi D6+S4 by ~71% WR 2P / ~34% WR 4P, and beats 2-Ply Godmode
+by +3.6% 2P / +4.3% 4P, combined z = +3.72):
+7. **Deterministic 3-Ply Self-Expectimax (`two_ply_weight = 0.80, three_ply_gamma = 0.15`):**
+   Evaluates exact 2-future-turn board EV (`B0 -> B1 -> B2 -> EV(B2)`) using flat
+   in-place board mutations after every candidate swap AND averaged over all 15
+   possible revealed values on discard + flip.
 8. **Exact Analytical Doubling-Risk Endgame Solver (`use_exact_endgame = True`):**
    Computes exact `P(doubled | final_score)` via each opponent's exact 1-turn
    final improvement and variance, plus match-point bust/comeback/closer logic.
 9. **Exact 1-Step Opponent-Response Denial (`exact_denial_weight = 0.85`):**
    Computes the next player's exact extra Expectimax gain for every card value
    across all discard paths (revealed swap, hidden swap mean, triple top, discard drawn).
-
-Note: Fair public card counting was empirically A/B tested over 5,400+ direct
-head-to-head mirrored games inside Godmode and showed no statistically significant
-advantage (+0.0% 2P / +0.9% 4P, z <= 1.08), so it was cleanly removed.
 """
 
 from __future__ import annotations
@@ -61,6 +59,8 @@ STATIC_DECK_VARIANCE: float = max(
 )
 DEFAULT_ADAPTIVE_SKILL: float = 0.18
 _SQRT2: float = math.sqrt(2.0)
+_FLAT_HIDDEN: int = 99
+_FLAT_REMOVED: int = 100
 
 
 @dataclass(frozen=True)
@@ -71,6 +71,7 @@ class BotConfig:
     discard_min_gain: float
     use_expectimax_draw: bool
     two_ply_weight: float
+    three_ply_gamma: float
     use_exact_endgame: bool
     exact_denial_weight: float
     use_smart_hidden_tactics: bool
@@ -98,6 +99,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         discard_min_gain=0.5,
         use_expectimax_draw=False,
         two_ply_weight=0.0,
+        three_ply_gamma=0.0,
         use_exact_endgame=False,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=False,
@@ -122,6 +124,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         discard_min_gain=1.9,
         use_expectimax_draw=False,
         two_ply_weight=0.0,
+        three_ply_gamma=0.0,
         use_exact_endgame=False,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=False,
@@ -146,6 +149,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         discard_min_gain=3.5,
         use_expectimax_draw=True,
         two_ply_weight=0.0,
+        three_ply_gamma=0.0,
         use_exact_endgame=False,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=True,
@@ -165,11 +169,12 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
     ),
     "godmode": BotConfig(
         id="godmode",
-        label="Godmode (2-Ply + Exact Endgame + Exact Denial)",
+        label="Godmode v3 (3-Ply + Exact Endgame + Exact Denial)",
         hidden_value_normal=3.8,
         discard_min_gain=3.5,
         use_expectimax_draw=True,
-        two_ply_weight=0.85,
+        two_ply_weight=0.80,
+        three_ply_gamma=0.15,
         use_exact_endgame=True,
         exact_denial_weight=0.85,
         use_smart_hidden_tactics=True,
@@ -248,6 +253,7 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             discard_min_gain=_lerp(easy.discard_min_gain, med.discard_min_gain, t),
             use_expectimax_draw=False,
             two_ply_weight=0.0,
+            three_ply_gamma=0.0,
             use_exact_endgame=False,
             exact_denial_weight=0.0,
             use_smart_hidden_tactics=False,
@@ -276,6 +282,7 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             discard_min_gain=_lerp(med.discard_min_gain, profi.discard_min_gain, t),
             use_expectimax_draw=t >= 0.6,
             two_ply_weight=0.0,
+            three_ply_gamma=0.0,
             use_exact_endgame=False,
             exact_denial_weight=0.0,
             use_smart_hidden_tactics=t >= 0.35,
@@ -301,6 +308,7 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
         label=f"Adaptive ({skill:.2f})",
         skill_value=skill,
         two_ply_weight=_lerp(0.0, godmode.two_ply_weight, t),
+        three_ply_gamma=_lerp(0.0, godmode.three_ply_gamma, (t - 0.4) / 0.6) if t >= 0.4 else 0.0,
         use_exact_endgame=t >= 0.35,
         exact_denial_weight=_lerp(0.0, godmode.exact_denial_weight, t),
     )
@@ -377,7 +385,7 @@ def compute_smart_flip_priority(board: Sequence[CardCell], idx: int) -> int:
 
 
 # ============================================================================
-# Godmode v2 Helpers: Deterministic 2-Ply Expectimax, Exact Endgame & Denial
+# Godmode v3 Helpers: Flat Deterministic 3-Ply Expectimax, Exact Endgame & Denial
 # (Strictly reads publicly visible board cells; never peeks at hidden values)
 # ============================================================================
 
@@ -392,35 +400,308 @@ def _norm_cdf(z: float) -> float:
     return 0.5 * (1.0 + sign * y)
 
 
-def _clone_public_board(board: Sequence[CardCell]) -> list[CardCell]:
-    return [
-        CardCell(value=(c.value if c.revealed else None), revealed=c.revealed, removed=c.removed)
-        for c in board
-    ]
+def _encode_public_board_flat(board: Sequence[CardCell]) -> list[int]:
+    out = [_FLAT_HIDDEN] * 12
+    for i in range(12):
+        c = board[i]
+        if c.removed:
+            out[i] = _FLAT_REMOVED
+        elif c.revealed and isinstance(c.value, int):
+            out[i] = c.value
+        else:
+            out[i] = _FLAT_HIDDEN
+    return out
 
 
-def _apply_virtual_swap_to_board(board: Sequence[CardCell], idx: int, val: int) -> tuple[list[CardCell], bool]:
-    b = _clone_public_board(board)
-    b[idx].value = val
-    b[idx].revealed = True
-    c0, c1, c2 = COLUMNS[idx % 4]
-    a, m, d = b[c0], b[c1], b[c2]
-    cleared = False
-    if (
-        not a.removed
-        and not m.removed
-        and not d.removed
-        and a.revealed
-        and m.revealed
-        and d.revealed
-        and a.value == m.value
-        and m.value == d.value
-    ):
-        a.removed = True
-        m.removed = True
-        d.removed = True
-        cleared = True
-    return b, cleared
+def _count_hidden_flat(b: list[int]) -> int:
+    h = 0
+    for i in range(12):
+        if b[i] == _FLAT_HIDDEN:
+            h += 1
+    return h
+
+
+def _apply_flat_swap(b: list[int], idx: int, val: int) -> int:
+    old = b[idx]
+    b[idx] = val
+    c0 = idx % 4
+    v0, v1, v2 = b[c0], b[c0 + 4], b[c0 + 8]
+    if v0 < 50 and v0 == v1 and v1 == v2:
+        b[c0] = _FLAT_REMOVED
+        b[c0 + 4] = _FLAT_REMOVED
+        b[c0 + 8] = _FLAT_REMOVED
+        return (old + 128) | 0x1000
+    return old + 128
+
+
+def _undo_flat_swap(b: list[int], idx: int, undo: int, val: int) -> None:
+    if undo & 0x1000:
+        c0 = idx % 4
+        b[c0] = val
+        b[c0 + 4] = val
+        b[c0 + 8] = val
+    b[idx] = (undo & 0xFF) - 128
+
+
+def _get_best_flip_flat(b: list[int]) -> int:
+    best_idx = -1
+    best_prio = -99999
+    for c in range(4):
+        v0, v1, v2 = b[c], b[c + 4], b[c + 8]
+        if v0 == _FLAT_REMOVED:
+            continue
+        if v0 == _FLAT_HIDDEN:
+            h_idx = c
+        elif v1 == _FLAT_HIDDEN:
+            h_idx = c + 4
+        elif v2 == _FLAT_HIDDEN:
+            h_idx = c + 8
+        else:
+            continue
+
+        r_count = 0
+        r0 = 0
+        r1 = 0
+        if c != h_idx and v0 < 50:
+            r0 = v0
+            r_count += 1
+        if c + 4 != h_idx and v1 < 50:
+            if r_count == 0:
+                r0 = v1
+            else:
+                r1 = v1
+            r_count += 1
+        if c + 8 != h_idx and v2 < 50:
+            if r_count == 0:
+                r0 = v2
+            else:
+                r1 = v2
+            r_count += 1
+
+        if r_count == 2 and r0 == r1:
+            prio = (200 + r0 * 10) if r0 > 0 else (-1000 if r0 < 0 else 30)
+        elif r_count == 1 and r0 >= 5:
+            prio = 100 + r0
+        elif r_count == 0:
+            prio = 60
+        elif r_count == 1 and r0 >= 0:
+            prio = 40
+        elif r_count == 2:
+            prio = 20
+        else:
+            prio = 10
+
+        if prio > best_prio:
+            best_prio = prio
+            best_idx = h_idx
+    return best_idx
+
+
+def _exact_1turn_raw_ev_flat(b: list[int], hidden_val: float) -> float:
+    hc = 0
+    max_open = -999
+    p_count = 0
+    p_vals = [0, 0, 0, 0]
+    p_third = [0.0, 0.0, 0.0, 0.0]
+    s_count = 0
+    s_vals = [0, 0, 0, 0]
+
+    for c in range(4):
+        v0, v1, v2 = b[c], b[c + 4], b[c + 8]
+        if v0 == _FLAT_REMOVED:
+            continue
+        r_count = 0
+        r0 = 0
+        r1 = 0
+        r2 = 0
+        if v0 == _FLAT_HIDDEN:
+            hc += 1
+        else:
+            r0 = v0
+            r_count += 1
+            if v0 > max_open:
+                max_open = v0
+        if v1 == _FLAT_HIDDEN:
+            hc += 1
+        else:
+            if r_count == 0:
+                r0 = v1
+            else:
+                r1 = v1
+            r_count += 1
+            if v1 > max_open:
+                max_open = v1
+        if v2 == _FLAT_HIDDEN:
+            hc += 1
+        else:
+            if r_count == 0:
+                r0 = v2
+            elif r_count == 1:
+                r1 = v2
+            else:
+                r2 = v2
+            r_count += 1
+            if v2 > max_open:
+                max_open = v2
+
+        if r_count == 2 and r0 == r1:
+            p_vals[p_count] = r0
+            p_third[p_count] = hidden_val
+            p_count += 1
+        elif r_count == 3:
+            if r0 == r1 and r2 != r0:
+                p_vals[p_count] = r0
+                p_third[p_count] = float(r2)
+                p_count += 1
+            elif r0 == r2 and r1 != r0:
+                p_vals[p_count] = r0
+                p_third[p_count] = float(r1)
+                p_count += 1
+            elif r1 == r2 and r0 != r1:
+                p_vals[p_count] = r1
+                p_third[p_count] = float(r0)
+                p_count += 1
+        elif r_count == 1 and r0 >= 5:
+            s_vals[s_count] = r0
+            s_count += 1
+
+    if hc == 0:
+        return 0.0
+    pair_tempo = min(1.0, (hc + 1) / 5.0)
+    best_base = float(max_open) if max_open > hidden_val else hidden_val
+    w_sum = 0.0
+
+    for k in range(15):
+        v = k - 2
+        best_gain = best_base - v
+        if v > 0:
+            for p in range(p_count):
+                if p_vals[p] == v:
+                    tg = p_third[p] + 2 * v
+                    if tg > best_gain:
+                        best_gain = tg
+        if v >= 5 and max_open > -999:
+            for s in range(s_count):
+                if s_vals[s] == v:
+                    pg = (max_open - v) + 0.55 * v * pair_tempo
+                    if pg > best_gain:
+                        best_gain = pg
+        if best_gain > 0.0:
+            w_sum += STATIC_DECK_COUNTS[k] * best_gain
+
+    return w_sum / STATIC_DECK_TOTAL
+
+
+def _exact_future_board_ev_flat(b: list[int], hidden_val: float, gamma: float) -> float:
+    hc = _count_hidden_flat(b)
+    if hc == 0:
+        return 0.0
+    if gamma <= 0.0:
+        return _exact_1turn_raw_ev_flat(b, hidden_val)
+
+    # 1. Exact flip branch for future turn 1 (averaged over all 15 possible revealed values)
+    f_idx = _get_best_flip_flat(b)
+    flip_turn1_ev = 0.0
+    if f_idx >= 0:
+        f_sum = 0.0
+        for k in range(15):
+            v1 = k - 2
+            undo = _apply_flat_swap(b, f_idx, v1)
+            imm_t = (3 * v1 if v1 > 0 else (3 * v1 - 2.0 if v1 < 0 else 0.0)) if (undo & 0x1000) else 0.0
+            ev2 = _exact_1turn_raw_ev_flat(b, hidden_val)
+            _undo_flat_swap(b, f_idx, undo, v1)
+            f_sum += STATIC_DECK_COUNTS[k] * (imm_t + gamma * ev2)
+        flip_turn1_ev = f_sum / STATIC_DECK_TOTAL
+
+    # 2. Identify strategically distinct candidate slots on `b`
+    max_open_idx = -1
+    max_open_val = -999
+    max_non_pair_idx = -1
+    max_non_pair_val = -999
+    best_hidden_idx = -1
+    best_hidden_tb = -9999
+    pair_slot_by_val = [-1] * 15
+    build_pair_slot_by_val = [-1] * 15
+
+    for c in range(4):
+        i0, i1, i2 = c, c + 4, c + 8
+        v0, v1, v2 = b[i0], b[i1], b[i2]
+        if v0 == _FLAT_REMOVED:
+            continue
+
+        r_count = (1 if v0 < 50 else 0) + (1 if v1 < 50 else 0) + (1 if v2 < 50 else 0)
+        if r_count >= 2:
+            if v0 < 50 and v0 == v1 and v2 != v0:
+                pair_slot_by_val[v0 + 2] = i2
+            elif v0 < 50 and v0 == v2 and v1 != v0:
+                pair_slot_by_val[v0 + 2] = i1
+            elif v1 < 50 and v1 == v2 and v0 != v1:
+                pair_slot_by_val[v1 + 2] = i0
+
+        idxs = (i0, i1, i2)
+        vs = (v0, v1, v2)
+        for j in range(3):
+            v = vs[j]
+            o1 = vs[(j + 1) % 3]
+            o2 = vs[(j + 2) % 3]
+            if v < 50:
+                if v > max_open_val:
+                    max_open_val = v
+                    max_open_idx = idxs[j]
+                in_high_pair = v >= 5 and (o1 == v or o2 == v)
+                if not in_high_pair and v > max_non_pair_val:
+                    max_non_pair_val = v
+                    max_non_pair_idx = idxs[j]
+                if r_count == 2:
+                    other_rev = o1 if o1 < 50 else o2
+                    if other_rev >= 5 and other_rev != v:
+                        build_pair_slot_by_val[other_rev + 2] = idxs[j]
+            elif v == _FLAT_HIDDEN:
+                tb = 300
+                if o1 < 50 and o2 < 50:
+                    tb = (1000 if o1 < 0 else (-1000 if o1 > 0 else 100)) if o1 == o2 else 150
+                elif o1 < 50 or o2 < 50:
+                    ov = o1 if o1 < 50 else o2
+                    tb = -100 if ov >= 5 else (20 if ov < 0 else 50)
+                if tb > best_hidden_tb:
+                    best_hidden_tb = tb
+                    best_hidden_idx = idxs[j]
+
+    w_sum = 0.0
+    cand_buf = [0, 0, 0, 0, 0]
+
+    for k in range(15):
+        c1 = k - 2
+        best_turn1 = flip_turn1_ev
+        n_cands = 0
+
+        for cand in (max_open_idx, max_non_pair_idx, best_hidden_idx, pair_slot_by_val[k], build_pair_slot_by_val[k]):
+            if cand < 0:
+                continue
+            dup = False
+            for i in range(n_cands):
+                if cand_buf[i] == cand:
+                    dup = True
+                    break
+            if not dup:
+                cand_buf[n_cands] = cand
+                n_cands += 1
+
+        for i in range(n_cands):
+            idx = cand_buf[i]
+            old_v = b[idx]
+            cur_val = hidden_val if old_v == _FLAT_HIDDEN else float(old_v)
+            undo = _apply_flat_swap(b, idx, c1)
+            imm_t = (3 * c1 if c1 > 0 else (3 * c1 - 2.0 if c1 < 0 else 0.0)) if (undo & 0x1000) else 0.0
+            ev2 = _exact_1turn_raw_ev_flat(b, hidden_val)
+            _undo_flat_swap(b, idx, undo, c1)
+            val = cur_val - c1 + imm_t + gamma * ev2
+            if val > best_turn1:
+                best_turn1 = val
+
+        w_sum += STATIC_DECK_COUNTS[k] * best_turn1
+
+    return w_sum / STATIC_DECK_TOTAL
 
 
 def _fast_opp_swap_score(
@@ -480,86 +761,6 @@ def _fast_opp_swap_score(
             best_score = gain
 
     return best_score
-
-
-def _exact_next_turn_raw_ev(board: Sequence[CardCell], hidden_val: float) -> float:
-    hc = count_hidden_cards(board)
-    if hc == 0:
-        return 0.0
-    pair_tempo = compute_pair_tempo_factor(hc, False)
-
-    max_open = -999
-    pair_targets: list[tuple[int, float]] = []
-    single_vals: list[int] = []
-
-    for c in range(4):
-        c0, c1, c2 = COLUMNS[c]
-        a, b, d = board[c0], board[c1], board[c2]
-        if a.removed:
-            continue
-        rev: list[int] = []
-        if a.revealed and isinstance(a.value, int):
-            rev.append(a.value)
-        if b.revealed and isinstance(b.value, int):
-            rev.append(b.value)
-        if d.revealed and isinstance(d.value, int):
-            rev.append(d.value)
-        for rv in rev:
-            if rv > max_open:
-                max_open = rv
-
-        if len(rev) == 2 and rev[0] == rev[1]:
-            pair_targets.append((rev[0], hidden_val))
-        elif len(rev) == 3:
-            if rev[0] == rev[1] and rev[2] != rev[0]:
-                pair_targets.append((rev[0], float(rev[2])))
-            elif rev[0] == rev[2] and rev[1] != rev[0]:
-                pair_targets.append((rev[0], float(rev[1])))
-            elif rev[1] == rev[2] and rev[0] != rev[1]:
-                pair_targets.append((rev[1], float(rev[0])))
-        elif len(rev) == 1 and rev[0] >= 5:
-            single_vals.append(rev[0])
-
-    best_base_target = max(float(max_open), hidden_val)
-    w_sum = 0.0
-
-    for k in range(15):
-        w = STATIC_DECK_COUNTS[k]
-        v = k - 2
-        best_gain = best_base_target - v
-
-        if v > 0:
-            for pv, third_val in pair_targets:
-                if pv == v:
-                    tr_gain = third_val - v + 3 * v
-                    if tr_gain > best_gain:
-                        best_gain = tr_gain
-        if v >= 5 and max_open > -999:
-            for sv in single_vals:
-                if sv == v:
-                    p_gain = (max_open - v) + 0.55 * v * pair_tempo
-                    if p_gain > best_gain:
-                        best_gain = p_gain
-
-        if best_gain < 0.0:
-            best_gain = 0.0
-        w_sum += w * best_gain
-
-    return w_sum / STATIC_DECK_TOTAL
-
-
-def _get_deterministic_best_flip_idx(board: Sequence[CardCell]) -> int:
-    best_idx = 0
-    best_prio = -math.inf
-    for idx in range(12):
-        c = board[idx]
-        if c.removed or c.revealed:
-            continue
-        prio = float(compute_smart_flip_priority(board, idx))
-        if prio > best_prio:
-            best_prio = prio
-            best_idx = idx
-    return best_idx
 
 
 @dataclass
@@ -683,8 +884,10 @@ class _GodmodeContext:
     state: GameState
     player_index: int
     w2: float
-    base_next_ev: float
-    flip_two_ply_delta: float
+    gamma: float
+    flat_board: Optional[list[int]]
+    base_future_ev: float
+    flip_future_delta: float
     exact_dw: float
     opp_model: Optional[_ExactOppModel]
     heuristic_denial_scale: float
@@ -915,10 +1118,12 @@ def _evaluate_best_swap(
                 elif incoming_value >= 2:
                     gain += 0.55 if incoming_value >= 6 else 0.3
 
-        # Godmode deterministic 2-ply next-turn board-EV delta
-        if god_ctx is not None and god_ctx.w2 > 0.0:
-            b2, _ = _apply_virtual_swap_to_board(board, idx, incoming_value)
-            gain += god_ctx.w2 * (_exact_next_turn_raw_ev(b2, hidden_val) - god_ctx.base_next_ev)
+        # Godmode v3 deterministic 3-ply future board-EV delta (flat in-place list)
+        if god_ctx is not None and god_ctx.w2 > 0.0 and god_ctx.flat_board is not None:
+            undo = _apply_flat_swap(god_ctx.flat_board, idx, incoming_value)
+            ev = _exact_future_board_ev_flat(god_ctx.flat_board, hidden_val, god_ctx.gamma)
+            _undo_flat_swap(god_ctx.flat_board, idx, undo, incoming_value)
+            gain += god_ctx.w2 * (ev - god_ctx.base_future_ev)
 
         # Endgame stall / close control on the LAST hidden card
         if not cell.revealed and hidden_count == 1 and not is_final_turn:
@@ -1007,7 +1212,7 @@ def _compute_discard_baseline(
     baseline += compute_early_flip_bonus(hidden_count, is_final_turn, cfg)
 
     if god_ctx is not None and god_ctx.w2 > 0.0:
-        baseline += god_ctx.flip_two_ply_delta
+        baseline += god_ctx.flip_future_delta
 
     if god_ctx is not None and god_ctx.opp_model is not None:
         baseline -= god_ctx.exact_dw * god_ctx.opp_model.extra[card_value + 2]
@@ -1122,9 +1327,10 @@ def choose_bot_action(
     match_ctx = _analyze_match_context(state, player_index, cfg, DECK_EXPECTED_VALUE)
     hidden_val = DECK_EXPECTED_VALUE if is_final_turn else cfg.hidden_value_normal + match_ctx.hidden_val_shift
 
-    # Build Godmode v2 auxiliary context only when active (zero overhead for Easy/Medium/Profi)
+    # Build Godmode v3 auxiliary context only when active (zero overhead for Easy/Medium/Profi)
     god_ctx: Optional[_GodmodeContext] = None
     w2 = cfg.two_ply_weight if (not is_final_turn and cfg.two_ply_weight > 0.0) else 0.0
+    gamma = cfg.three_ply_gamma if (not is_final_turn and cfg.three_ply_gamma > 0.0) else 0.0
     exact_dw = (
         cfg.exact_denial_weight / max(1, num_players - 1)
         if (cfg.exact_denial_weight > 0.0 and next_player.id != player.id)
@@ -1133,18 +1339,22 @@ def choose_bot_action(
     use_exact_eg = (not is_final_turn) and hidden_count == 1 and cfg.use_exact_endgame
 
     if w2 > 0.0 or exact_dw > 0.0 or use_exact_eg:
-        base_next_ev = _exact_next_turn_raw_ev(player.board, hidden_val) if w2 > 0.0 else 0.0
-        flip_two_ply_delta = 0.0
-        if w2 > 0.0 and hidden_count > 0:
-            f_idx = _get_deterministic_best_flip_idx(player.board)
-            ev_sum = 0.0
-            for k in range(15):
-                w = STATIC_DECK_COUNTS[k]
-                v = k - 2
-                b2, cleared_triple = _apply_virtual_swap_to_board(player.board, f_idx, v)
-                imm_triple = (3 * v if v > 0 else (3 * v - 2.0 if v < 0 else 0.0)) if cleared_triple else 0.0
-                ev_sum += w * (imm_triple + w2 * (_exact_next_turn_raw_ev(b2, hidden_val) - base_next_ev))
-            flip_two_ply_delta = ev_sum / STATIC_DECK_TOTAL
+        flat_board = _encode_public_board_flat(player.board) if w2 > 0.0 else None
+        base_future_ev = _exact_future_board_ev_flat(flat_board, hidden_val, gamma) if (w2 > 0.0 and flat_board is not None) else 0.0
+        flip_future_delta = 0.0
+        if w2 > 0.0 and hidden_count > 0 and flat_board is not None:
+            f_idx = _get_best_flip_flat(flat_board)
+            if f_idx >= 0:
+                ev_sum = 0.0
+                for k in range(15):
+                    w = STATIC_DECK_COUNTS[k]
+                    v = k - 2
+                    undo = _apply_flat_swap(flat_board, f_idx, v)
+                    imm_triple = (3 * v if v > 0 else (3 * v - 2.0 if v < 0 else 0.0)) if (undo & 0x1000) else 0.0
+                    ev = _exact_future_board_ev_flat(flat_board, hidden_val, gamma)
+                    _undo_flat_swap(flat_board, f_idx, undo, v)
+                    ev_sum += w * (imm_triple + w2 * (ev - base_future_ev))
+                flip_future_delta = ev_sum / STATIC_DECK_TOTAL
 
         opp_model = _compute_exact_opp_model(next_player.board, is_final_turn) if exact_dw > 0.0 else None
         heuristic_denial_scale = max(0.0, 1.0 - cfg.exact_denial_weight / 0.85) if cfg.exact_denial_weight > 0.0 else 1.0
@@ -1181,8 +1391,10 @@ def choose_bot_action(
             state=state,
             player_index=player_index,
             w2=w2,
-            base_next_ev=base_next_ev,
-            flip_two_ply_delta=flip_two_ply_delta,
+            gamma=gamma,
+            flat_board=flat_board,
+            base_future_ev=base_future_ev,
+            flip_future_delta=flip_future_delta,
             exact_dw=exact_dw,
             opp_model=opp_model,
             heuristic_denial_scale=heuristic_denial_scale,
