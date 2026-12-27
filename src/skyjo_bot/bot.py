@@ -80,6 +80,7 @@ class BotConfig:
     early_flip_bonus: float
     high_pair_build_scale: float
     high_pair_break_scale: float
+    pair_third_slot_rate: float
     triple_awareness: float
     avoid_negative_triple: bool
     use_endgame_control: bool
@@ -108,6 +109,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         early_flip_bonus=0.0,
         high_pair_build_scale=0.0,
         high_pair_break_scale=0.0,
+        pair_third_slot_rate=0.0,
         triple_awareness=0.45,
         avoid_negative_triple=False,
         use_endgame_control=False,
@@ -133,6 +135,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         early_flip_bonus=0.0,
         high_pair_build_scale=0.0,
         high_pair_break_scale=0.0,
+        pair_third_slot_rate=0.0,
         triple_awareness=0.85,
         avoid_negative_triple=True,
         use_endgame_control=True,
@@ -158,6 +161,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         early_flip_bonus=2.5,
         high_pair_build_scale=0.65,
         high_pair_break_scale=0.50,
+        pair_third_slot_rate=0.12,
         triple_awareness=1.0,
         avoid_negative_triple=True,
         use_endgame_control=True,
@@ -183,6 +187,7 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         early_flip_bonus=2.5,
         high_pair_build_scale=0.65,
         high_pair_break_scale=0.50,
+        pair_third_slot_rate=0.12,
         triple_awareness=1.0,
         avoid_negative_triple=True,
         use_endgame_control=True,
@@ -225,6 +230,14 @@ def compute_pair_tempo_factor(hidden_count: int, is_final_turn: bool) -> float:
     return min(1.0, (hidden_count + 1) / 5.0)
 
 
+def compute_pair_third_slot_discount(
+    hidden_count: int, is_final_turn: bool, pair_val: int, cfg: BotConfig
+) -> float:
+    if is_final_turn or hidden_count < 1 or pair_val < 5 or cfg.pair_third_slot_rate <= 0.0:
+        return 0.0
+    return min(0.7, 1.0 - math.pow(1.0 - cfg.pair_third_slot_rate, hidden_count))
+
+
 def _clamp01(x: float) -> float:
     if math.isnan(x) or math.isinf(x):
         return DEFAULT_ADAPTIVE_SKILL
@@ -262,6 +275,7 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             early_flip_bonus=0.0,
             high_pair_build_scale=0.0,
             high_pair_break_scale=0.0,
+            pair_third_slot_rate=0.0,
             triple_awareness=_lerp(easy.triple_awareness, med.triple_awareness, t),
             avoid_negative_triple=t >= 0.45,
             use_endgame_control=t >= 0.5,
@@ -291,6 +305,7 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             early_flip_bonus=_lerp(0.0, profi.early_flip_bonus, t),
             high_pair_build_scale=_lerp(0.0, profi.high_pair_build_scale, t),
             high_pair_break_scale=_lerp(0.0, profi.high_pair_break_scale, t),
+            pair_third_slot_rate=_lerp(0.0, profi.pair_third_slot_rate, t),
             triple_awareness=_lerp(med.triple_awareness, profi.triple_awareness, t),
             avoid_negative_triple=True,
             use_endgame_control=True,
@@ -1075,11 +1090,8 @@ def _evaluate_best_swap(
             gain = current_val - incoming_value
 
         both_others_rev = all(not c.removed and c.revealed for c in other_cells)
-        completes_triple = (
-            both_others_rev
-            and other_cells[0].value == incoming_value
-            and other_cells[1].value == incoming_value
-        )
+        others_match = both_others_rev and other_cells[0].value == other_cells[1].value
+        completes_triple = others_match and other_cells[0].value == incoming_value
 
         completes_profitable_triple = False
         if completes_triple:
@@ -1091,6 +1103,14 @@ def _evaluate_best_swap(
                     completes_profitable_triple = True
                 elif triple_delta < 0 and cfg.avoid_negative_triple:
                     gain += triple_delta - 2.0
+        elif cell.revealed and others_match and gain > 0.0:
+            pair_val = other_cells[0].value
+            if isinstance(pair_val, int):
+                third_slot_disc = compute_pair_third_slot_discount(
+                    hidden_count, is_final_turn, pair_val, cfg
+                )
+                if third_slot_disc > 0.0:
+                    gain *= 1.0 - third_slot_disc
 
         # S4 tempo-scaled high-pair building & protection
         if cfg.use_pair_synergy and not completes_triple:
