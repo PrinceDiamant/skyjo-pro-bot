@@ -89,6 +89,16 @@ class BotConfig:
     use_next_player_denial: bool
     use_pair_synergy: bool
     noise: float
+    use_simple_endgame: bool = False
+    simple_endgame_opp_drop: float = 3.5
+    simple_endgame_safe_margin: float = 7.0
+    simple_endgame_max_cap: float = 9.5
+    simple_endgame_multi_cushion: float = 0.65
+    early_high_span: float = 8.0
+    early_flip_span: float = 9.0
+    buffer_penalty_weight: float = 0.0
+    buffer_min_val: int = 6
+    buffer_span: float = 6.0
     skill_value: Optional[float] = None
 
 
@@ -102,11 +112,15 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         two_ply_weight=0.0,
         three_ply_gamma=0.0,
         use_exact_endgame=False,
+        use_simple_endgame=False,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=False,
         early_high_card_discount=0.0,
         early_high_card_cap=4,
+        early_high_span=8.0,
         early_flip_bonus=0.0,
+        early_flip_span=9.0,
+        buffer_penalty_weight=0.0,
         high_pair_build_scale=0.0,
         high_pair_break_scale=0.0,
         pair_third_slot_rate=0.0,
@@ -128,11 +142,15 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
         two_ply_weight=0.0,
         three_ply_gamma=0.0,
         use_exact_endgame=False,
+        use_simple_endgame=False,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=False,
         early_high_card_discount=0.0,
         early_high_card_cap=4,
+        early_high_span=8.0,
         early_flip_bonus=0.0,
+        early_flip_span=9.0,
+        buffer_penalty_weight=0.0,
         high_pair_build_scale=0.0,
         high_pair_break_scale=0.0,
         pair_third_slot_rate=0.0,
@@ -147,18 +165,28 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
     ),
     "profi": BotConfig(
         id="profi",
-        label="Profi (D6+S4)",
+        label="Profi v4 (1-Ply Distilled)",
         hidden_value_normal=3.8,
         discard_min_gain=3.5,
         use_expectimax_draw=True,
         two_ply_weight=0.0,
         three_ply_gamma=0.0,
         use_exact_endgame=False,
+        use_simple_endgame=True,
+        simple_endgame_opp_drop=3.5,
+        simple_endgame_safe_margin=7.0,
+        simple_endgame_max_cap=9.5,
+        simple_endgame_multi_cushion=0.65,
         exact_denial_weight=0.0,
         use_smart_hidden_tactics=True,
-        early_high_card_discount=0.70,
+        early_high_card_discount=0.85,
         early_high_card_cap=4,
-        early_flip_bonus=2.5,
+        early_high_span=6.0,
+        early_flip_bonus=3.2,
+        early_flip_span=7.0,
+        buffer_penalty_weight=0.25,
+        buffer_min_val=6,
+        buffer_span=6.0,
         high_pair_build_scale=0.65,
         high_pair_break_scale=0.50,
         pair_third_slot_rate=0.12,
@@ -173,18 +201,22 @@ BOT_DIFFICULTIES: dict[str, BotConfig] = {
     ),
     "godmode": BotConfig(
         id="godmode",
-        label="Godmode v3 (3-Ply + Exact Endgame + Exact Denial)",
+        label="Godmode v3.1 (3-Ply + Exact Endgame + Exact Denial)",
         hidden_value_normal=3.8,
         discard_min_gain=3.5,
         use_expectimax_draw=True,
         two_ply_weight=0.80,
         three_ply_gamma=0.15,
         use_exact_endgame=True,
+        use_simple_endgame=False,
         exact_denial_weight=0.85,
         use_smart_hidden_tactics=True,
         early_high_card_discount=0.70,
         early_high_card_cap=4,
+        early_high_span=8.0,
         early_flip_bonus=2.5,
+        early_flip_span=9.0,
+        buffer_penalty_weight=0.0,
         high_pair_build_scale=0.65,
         high_pair_break_scale=0.50,
         pair_third_slot_rate=0.12,
@@ -209,7 +241,7 @@ _ALIASES = {
 def compute_early_high_discount(hidden_count: int, is_final_turn: bool, cfg: BotConfig) -> float:
     if is_final_turn or hidden_count < 2 or cfg.early_high_card_discount <= 0.0:
         return 0.0
-    return cfg.early_high_card_discount * min(1.0, (hidden_count - 1) / 8.0)
+    return cfg.early_high_card_discount * min(1.0, (hidden_count - 1) / cfg.early_high_span)
 
 
 def compute_effective_open_value(card_value: int, discount_strength: float, cap: int = 4) -> float:
@@ -221,7 +253,7 @@ def compute_effective_open_value(card_value: int, discount_strength: float, cap:
 def compute_early_flip_bonus(hidden_count: int, is_final_turn: bool, cfg: BotConfig) -> float:
     if is_final_turn or hidden_count < 2 or cfg.early_flip_bonus <= 0.0:
         return 0.0
-    return cfg.early_flip_bonus * min(1.0, (hidden_count - 1) / 9.0)
+    return cfg.early_flip_bonus * min(1.0, (hidden_count - 1) / cfg.early_flip_span)
 
 
 def compute_pair_tempo_factor(hidden_count: int, is_final_turn: bool) -> float:
@@ -236,6 +268,138 @@ def compute_pair_third_slot_discount(
     if is_final_turn or hidden_count < 1 or pair_val < 5 or cfg.pair_third_slot_rate <= 0.0:
         return 0.0
     return min(0.7, 1.0 - math.pow(1.0 - cfg.pair_third_slot_rate, hidden_count))
+
+
+def get_max_two_open_cards(board: Sequence[CardCell]) -> tuple[int, int, int]:
+    """Return (max1, max2, max1_idx) among currently revealed open cards on board."""
+    max1 = -999
+    max2 = -999
+    max1_idx = -1
+    for i in range(12):
+        c = board[i]
+        if c.removed or not c.revealed or not isinstance(c.value, int):
+            continue
+        if c.value > max1:
+            max2 = max1
+            max1 = c.value
+            max1_idx = i
+        elif c.value > max2:
+            max2 = c.value
+    return max1, max2, max1_idx
+
+
+def compute_last_buffer_penalty(
+    board: Sequence[CardCell],
+    idx: int,
+    incoming_value: int,
+    hidden_val: float,
+    hidden_count: int,
+    is_final_turn: bool,
+    cfg: BotConfig,
+    max_two: Optional[tuple[int, int, int]] = None,
+) -> float:
+    """Last-Buffer Rule (A2, Profi v4): protect unique highest open card (>= 6) while hidden remain."""
+    if is_final_turn or hidden_count < 2 or cfg.buffer_penalty_weight <= 0.0:
+        return 0.0
+    max1, max2, max1_idx = max_two if max_two is not None else get_max_two_open_cards(board)
+    if idx != max1_idx or max1 < cfg.buffer_min_val:
+        return 0.0
+    new_max = max(float(max2), float(incoming_value), hidden_val)
+    buffer_drop = max(0.0, float(max1) - new_max)
+    if buffer_drop <= 0.0:
+        return 0.0
+    tempo = min(1.0, (hidden_count - 1) / cfg.buffer_span)
+    return cfg.buffer_penalty_weight * buffer_drop * tempo
+
+
+@dataclass
+class _SimpleEndgameContext:
+    my_visible: int
+    my_total: int
+    is_points: bool
+    target_pts: int
+    is_match_deciding: bool
+    lowest_opp_adj: float
+    lowest_opp_proj_total: float
+    max_stall_cap: float
+    safe_margin: float
+    turn_counter: int
+    round_number: int
+
+
+def _build_simple_endgame_context(
+    state: GameState, player_index: int, cfg: BotConfig
+) -> Optional[_SimpleEndgameContext]:
+    if not cfg.use_simple_endgame or state.round_ender_index is not None:
+        return None
+    me = state.players[player_index]
+    if count_hidden_cards(me.board) != 1:
+        return None
+
+    num_players = len(state.players)
+    is_points = state.settings.end_mode == "points"
+    target_pts = state.settings.target_points
+    is_final_fixed = (not is_points) and state.round_number >= state.settings.target_rounds
+
+    lowest_opp_adj = math.inf
+    lowest_opp_proj_total = math.inf
+    any_opp_near_bust = False
+
+    for i, op in enumerate(state.players):
+        if i == player_index:
+            continue
+        oh = count_hidden_cards(op.board)
+        o_vis = get_visible_score(op.board)
+        opp_exp = o_vis + oh * DECK_EXPECTED_VALUE - cfg.simple_endgame_opp_drop
+        cushion = cfg.simple_endgame_multi_cushion * math.sqrt(oh + 1) if num_players >= 3 else 0.0
+        adj = opp_exp - cushion
+        if adj < lowest_opp_adj:
+            lowest_opp_adj = adj
+        proj_t = op.total_score + opp_exp
+        if proj_t < lowest_opp_proj_total:
+            lowest_opp_proj_total = proj_t
+        if is_points and proj_t >= target_pts - 5:
+            any_opp_near_bust = True
+
+    return _SimpleEndgameContext(
+        my_visible=get_visible_score(me.board),
+        my_total=me.total_score,
+        is_points=is_points,
+        target_pts=target_pts,
+        is_match_deciding=is_final_fixed or any_opp_near_bust,
+        lowest_opp_adj=lowest_opp_adj,
+        lowest_opp_proj_total=lowest_opp_proj_total,
+        max_stall_cap=cfg.simple_endgame_max_cap,
+        safe_margin=cfg.simple_endgame_safe_margin,
+        turn_counter=state.turn_counter,
+        round_number=state.round_number,
+    )
+
+
+def _eval_simple_endgame_penalty(eg_ctx: _SimpleEndgameContext, final_s: float) -> float:
+    cap = eg_ctx.max_stall_cap
+    avg_turns = eg_ctx.turn_counter / max(1, eg_ctx.round_number)
+    if avg_turns > 140.0:
+        cap = max(0.0, cap - (avg_turns - 140.0) * 0.3)
+
+    margin = eg_ctx.lowest_opp_adj - final_s
+    penalty = 0.0
+    est_doub_prob = 0.0
+
+    if final_s > 0.0:
+        est_doub_prob = max(0.0, min(0.95, 0.52 - margin / (eg_ctx.safe_margin * 2.0)))
+        penalty = est_doub_prob * final_s
+        if eg_ctx.is_points and eg_ctx.my_total + final_s * 2.0 >= eg_ctx.target_pts and est_doub_prob > 0.15:
+            penalty += 7.0 * est_doub_prob
+
+    if eg_ctx.is_match_deciding:
+        my_proj = eg_ctx.my_total + final_s + est_doub_prob * final_s
+        if my_proj > eg_ctx.lowest_opp_proj_total + 2.5:
+            penalty += 6.5
+        elif my_proj < eg_ctx.lowest_opp_proj_total - 2.0 and est_doub_prob < 0.25:
+            penalty -= 2.5
+
+    return min(cap, penalty)
 
 
 def _clamp01(x: float) -> float:
@@ -268,11 +432,15 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             two_ply_weight=0.0,
             three_ply_gamma=0.0,
             use_exact_endgame=False,
+            use_simple_endgame=False,
             exact_denial_weight=0.0,
             use_smart_hidden_tactics=False,
             early_high_card_discount=0.0,
             early_high_card_cap=4,
+            early_high_span=8.0,
             early_flip_bonus=0.0,
+            early_flip_span=9.0,
+            buffer_penalty_weight=0.0,
             high_pair_build_scale=0.0,
             high_pair_break_scale=0.0,
             pair_third_slot_rate=0.0,
@@ -298,11 +466,21 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
             two_ply_weight=0.0,
             three_ply_gamma=0.0,
             use_exact_endgame=False,
+            use_simple_endgame=t >= 0.6,
+            simple_endgame_opp_drop=profi.simple_endgame_opp_drop,
+            simple_endgame_safe_margin=profi.simple_endgame_safe_margin,
+            simple_endgame_max_cap=profi.simple_endgame_max_cap,
+            simple_endgame_multi_cushion=profi.simple_endgame_multi_cushion,
             exact_denial_weight=0.0,
             use_smart_hidden_tactics=t >= 0.35,
             early_high_card_discount=_lerp(0.0, profi.early_high_card_discount, t),
             early_high_card_cap=profi.early_high_card_cap,
+            early_high_span=_lerp(8.0, profi.early_high_span, t),
             early_flip_bonus=_lerp(0.0, profi.early_flip_bonus, t),
+            early_flip_span=_lerp(9.0, profi.early_flip_span, t),
+            buffer_penalty_weight=_lerp(0.0, profi.buffer_penalty_weight, t),
+            buffer_min_val=profi.buffer_min_val,
+            buffer_span=profi.buffer_span,
             high_pair_build_scale=_lerp(0.0, profi.high_pair_build_scale, t),
             high_pair_break_scale=_lerp(0.0, profi.high_pair_break_scale, t),
             pair_third_slot_rate=_lerp(0.0, profi.pair_third_slot_rate, t),
@@ -317,14 +495,21 @@ def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
         )
 
     t = (skill - 2.0 / 3.0) * 3.0
+    use_exact_eg = t >= 0.35
     return replace(
         profi,
         id="adaptive",
         label=f"Adaptive ({skill:.2f})",
         skill_value=skill,
+        early_high_card_discount=_lerp(profi.early_high_card_discount, godmode.early_high_card_discount, t),
+        early_high_span=_lerp(profi.early_high_span, godmode.early_high_span, t),
+        early_flip_bonus=_lerp(profi.early_flip_bonus, godmode.early_flip_bonus, t),
+        early_flip_span=_lerp(profi.early_flip_span, godmode.early_flip_span, t),
+        buffer_penalty_weight=_lerp(profi.buffer_penalty_weight, godmode.buffer_penalty_weight, t),
         two_ply_weight=_lerp(0.0, godmode.two_ply_weight, t),
         three_ply_gamma=_lerp(0.0, godmode.three_ply_gamma, (t - 0.4) / 0.6) if t >= 0.4 else 0.0,
-        use_exact_endgame=t >= 0.35,
+        use_exact_endgame=use_exact_eg,
+        use_simple_endgame=not use_exact_eg,
         exact_denial_weight=_lerp(0.0, godmode.exact_denial_weight, t),
     )
 
@@ -785,7 +970,7 @@ class _ExactOppModel:
 
 
 def _compute_exact_opp_model(next_board: Sequence[CardCell], is_final_turn: bool) -> _ExactOppModel:
-    ref_cfg = BOT_DIFFICULTIES["profi"]
+    ref_cfg = BOT_DIFFICULTIES["godmode"]
     hc = count_hidden_cards(next_board)
     hidden_val = DECK_EXPECTED_VALUE if is_final_turn else ref_cfg.hidden_value_normal
     flip_b = compute_early_flip_bonus(hc, is_final_turn, ref_cfg)
@@ -816,7 +1001,7 @@ class _OppFinalDist:
 
 
 def _precompute_opp_final_distributions(state: GameState, my_idx: int) -> list[_OppFinalDist]:
-    ref_cfg = BOT_DIFFICULTIES["profi"]
+    ref_cfg = BOT_DIFFICULTIES["godmode"]
     num_players = len(state.players)
     opps: list[_OppFinalDist] = []
     for i, op in enumerate(state.players):
@@ -1065,11 +1250,17 @@ def _evaluate_best_swap(
     cfg: BotConfig,
     rng: RngFn,
     god_ctx: Optional[_GodmodeContext] = None,
+    simple_eg_ctx: Optional[_SimpleEndgameContext] = None,
 ) -> Optional[_SwapEval]:
     hidden_count = count_hidden_cards(board)
     discount_strength = compute_early_high_discount(hidden_count, is_final_turn, cfg)
     high_cap = cfg.early_high_card_cap
     pair_tempo = compute_pair_tempo_factor(hidden_count, is_final_turn)
+    max_two = (
+        get_max_two_open_cards(board)
+        if (not is_final_turn and hidden_count >= 2 and cfg.buffer_penalty_weight > 0.0)
+        else None
+    )
     best: Optional[_SwapEval] = None
 
     for idx in range(12):
@@ -1138,7 +1329,15 @@ def _evaluate_best_swap(
                 elif incoming_value >= 2:
                     gain += 0.55 if incoming_value >= 6 else 0.3
 
-        # Godmode v3 deterministic 3-ply future board-EV delta (flat in-place list)
+        # Rule A2 (Last-Buffer Rule, Profi v4): protect unique highest open card (>= 6)
+        if max_two is not None and not completes_triple:
+            buf_pen = compute_last_buffer_penalty(
+                board, idx, incoming_value, hidden_val, hidden_count, is_final_turn, cfg, max_two
+            )
+            if buf_pen > 0.0:
+                gain -= buf_pen
+
+        # Godmode v3.1 deterministic 3-ply future board-EV delta (flat in-place list)
         if god_ctx is not None and god_ctx.w2 > 0.0 and god_ctx.flat_board is not None:
             undo = _apply_flat_swap(god_ctx.flat_board, idx, incoming_value)
             ev = _exact_future_board_ev_flat(god_ctx.flat_board, hidden_val, god_ctx.gamma)
@@ -1162,6 +1361,13 @@ def _evaluate_best_swap(
                     god_ctx.opp_final_dists,
                     god_ctx.max_stall_cap,
                 )
+            elif simple_eg_ctx is not None:
+                final_s_f = float(
+                    simple_eg_ctx.my_visible - 2 * incoming_value
+                    if completes_triple
+                    else simple_eg_ctx.my_visible + incoming_value
+                )
+                gain -= _eval_simple_endgame_penalty(simple_eg_ctx, final_s_f)
             elif match_ctx.stall_urgency > 0.0:
                 gain -= match_ctx.stall_urgency
             elif match_ctx.close_urgency > 0.0:
@@ -1217,6 +1423,7 @@ def _compute_discard_baseline(
     my_id: Optional[str],
     cfg: BotConfig,
     god_ctx: Optional[_GodmodeContext] = None,
+    simple_eg_ctx: Optional[_SimpleEndgameContext] = None,
 ) -> float:
     if hidden_count == 0:
         return -math.inf
@@ -1224,6 +1431,10 @@ def _compute_discard_baseline(
     if hidden_count == 1 and not is_final_turn:
         if god_ctx is not None and god_ctx.use_exact_eg and god_ctx.flip_endgame_cache is not None:
             baseline -= god_ctx.flip_endgame_cache[card_value + 2]
+        elif simple_eg_ctx is not None:
+            baseline -= _eval_simple_endgame_penalty(
+                simple_eg_ctx, simple_eg_ctx.my_visible + DECK_EXPECTED_VALUE
+            )
         elif match_ctx.stall_urgency > 0.0:
             baseline -= match_ctx.stall_urgency
         elif match_ctx.close_urgency > 0.0:
@@ -1258,6 +1469,7 @@ def _compute_expected_deck_gain(
     next_player: Optional[PlayerState],
     cfg: BotConfig,
     god_ctx: Optional[_GodmodeContext] = None,
+    simple_eg_ctx: Optional[_SimpleEndgameContext] = None,
 ) -> float:
     hidden_count = count_hidden_cards(board)
     det_cfg = replace(cfg, noise=0.0) if cfg.noise > 0.0 else cfg
@@ -1268,10 +1480,27 @@ def _compute_expected_deck_gain(
         w = STATIC_DECK_COUNTS[k]
         card_val = k - 2
         swap = _evaluate_best_swap(
-            board, card_val, hidden_val, is_final_turn, match_ctx, next_player, det_cfg, zero_rng, god_ctx
+            board,
+            card_val,
+            hidden_val,
+            is_final_turn,
+            match_ctx,
+            next_player,
+            det_cfg,
+            zero_rng,
+            god_ctx,
+            simple_eg_ctx,
         )
         discard_base = _compute_discard_baseline(
-            card_val, hidden_count, is_final_turn, match_ctx, next_player, None, det_cfg, god_ctx
+            card_val,
+            hidden_count,
+            is_final_turn,
+            match_ctx,
+            next_player,
+            None,
+            det_cfg,
+            god_ctx,
+            simple_eg_ctx,
         )
         best_score = max(swap.score if swap is not None else -math.inf, discard_base)
         weighted_sum += w * best_score
@@ -1347,7 +1576,7 @@ def choose_bot_action(
     match_ctx = _analyze_match_context(state, player_index, cfg, DECK_EXPECTED_VALUE)
     hidden_val = DECK_EXPECTED_VALUE if is_final_turn else cfg.hidden_value_normal + match_ctx.hidden_val_shift
 
-    # Build Godmode v3 auxiliary context only when active (zero overhead for Easy/Medium/Profi)
+    # Build Godmode v3.1 context (only when active) & Profi v4 human-teachable endgame context
     god_ctx: Optional[_GodmodeContext] = None
     w2 = cfg.two_ply_weight if (not is_final_turn and cfg.two_ply_weight > 0.0) else 0.0
     gamma = cfg.three_ply_gamma if (not is_final_turn and cfg.three_ply_gamma > 0.0) else 0.0
@@ -1425,18 +1654,44 @@ def choose_bot_action(
             max_stall_cap=max_stall_cap,
         )
 
+    simple_eg_ctx = (
+        None
+        if (god_ctx is not None and god_ctx.use_exact_eg)
+        else _build_simple_endgame_context(state, player_index, cfg)
+    )
+
     # 2. CHOOSE_DRAW
     if state.phase == Phase.CHOOSE_DRAW:
         discard_top = state.discard_top
         if isinstance(discard_top, int):
             best_swap = _evaluate_best_swap(
-                player.board, discard_top, hidden_val, is_final_turn, match_ctx, next_player, cfg, rng, god_ctx
+                player.board,
+                discard_top,
+                hidden_val,
+                is_final_turn,
+                match_ctx,
+                next_player,
+                cfg,
+                rng,
+                god_ctx,
+                simple_eg_ctx,
             )
             if cfg.use_expectimax_draw:
                 expected_deck_gain = _compute_expected_deck_gain(
-                    player.board, hidden_val, is_final_turn, match_ctx, next_player, cfg, god_ctx
+                    player.board,
+                    hidden_val,
+                    is_final_turn,
+                    match_ctx,
+                    next_player,
+                    cfg,
+                    god_ctx,
+                    simple_eg_ctx,
                 )
-                min_accept = max(0.05, expected_deck_gain) if cfg.use_exact_endgame else expected_deck_gain
+                min_accept = (
+                    max(0.05, expected_deck_gain)
+                    if (cfg.use_exact_endgame or cfg.use_simple_endgame)
+                    else expected_deck_gain
+                )
                 if best_swap is not None and best_swap.score > min_accept:
                     return Action(type="draw_discard")
                 return Action(type="draw_deck")
@@ -1454,7 +1709,16 @@ def choose_bot_action(
     if state.phase == Phase.PLACE_DISCARD:
         assert isinstance(state.drawn_card, int)
         best_swap = _evaluate_best_swap(
-            player.board, state.drawn_card, hidden_val, is_final_turn, match_ctx, next_player, cfg, rng, god_ctx
+            player.board,
+            state.drawn_card,
+            hidden_val,
+            is_final_turn,
+            match_ctx,
+            next_player,
+            cfg,
+            rng,
+            god_ctx,
+            simple_eg_ctx,
         )
         if best_swap is not None:
             return Action(type="swap_card", cell_index=best_swap.cell_index)
@@ -1465,14 +1729,31 @@ def choose_bot_action(
     if state.phase == Phase.DECIDE_DRAWN:
         assert isinstance(state.drawn_card, int)
         best_swap = _evaluate_best_swap(
-            player.board, state.drawn_card, hidden_val, is_final_turn, match_ctx, next_player, cfg, rng, god_ctx
+            player.board,
+            state.drawn_card,
+            hidden_val,
+            is_final_turn,
+            match_ctx,
+            next_player,
+            cfg,
+            rng,
+            god_ctx,
+            simple_eg_ctx,
         )
         if hidden_count == 0:
             assert best_swap is not None
             return Action(type="swap_card", cell_index=best_swap.cell_index)
 
         discard_base = _compute_discard_baseline(
-            state.drawn_card, hidden_count, is_final_turn, match_ctx, next_player, player.id, cfg, god_ctx
+            state.drawn_card,
+            hidden_count,
+            is_final_turn,
+            match_ctx,
+            next_player,
+            player.id,
+            cfg,
+            god_ctx,
+            simple_eg_ctx,
         )
         if best_swap is not None and best_swap.score > discard_base:
             return Action(type="swap_card", cell_index=best_swap.cell_index)

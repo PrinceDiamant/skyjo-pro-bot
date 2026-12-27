@@ -85,12 +85,12 @@ class TestSkyjoEngineAndBot(unittest.TestCase):
         self.assertEqual(s2.players[0].last_round_score, -2)
 
     def test_profi_expectimax_d6_s4_and_fair_godmode(self) -> None:
-        # 1. Expectimax: clean board takes 1 from discard; open 12 rejects 7 from discard
+        # 1. Expectimax: clean midgame board (4 hidden) takes 1 from discard; open 12 rejects 7 from discard
         s = create_game_state([{"id": "me"}, {"id": "opp"}], rng=random.Random(4).random)
         s.phase = Phase.CHOOSE_DRAW
         s.active_player_index = 0
         s.discard_pile = [1]
-        s.players[0].board = [CardCell(value=v, revealed=(i < 4)) for i, v in enumerate([0, 1, 1, 2, 7, 8, 9, 6, 5, 4, 10, 11])]
+        s.players[0].board = [CardCell(value=v, revealed=(i < 8)) for i, v in enumerate([0, 1, 1, 2, 2, 0, 1, 2, 5, 4, 10, 11])]
         self.assertEqual(choose_bot_action(s, "me", "profi").type, "draw_discard")
 
         s.discard_pile = [7]
@@ -102,7 +102,7 @@ class TestSkyjoEngineAndBot(unittest.TestCase):
         s_b = copy.deepcopy(s)
         s_a.discard_pile = [4]
         s_b.discard_pile = [4]
-        for i in range(4, 12):
+        for i in range(8, 12):
             s_a.players[0].board[i].value = -2
             s_b.players[0].board[i].value = 12
         self.assertEqual(
