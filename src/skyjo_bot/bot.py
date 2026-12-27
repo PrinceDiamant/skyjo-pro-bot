@@ -63,6 +63,19 @@ _FLAT_HIDDEN: int = 99
 _FLAT_REMOVED: int = 100
 
 
+from .skill_curriculum import (
+    DEFAULT_PLAYER_ELO,
+    ELO_GODMODE,
+    ELO_MIN,
+    ELO_PROFI,
+    build_curriculum_bot_config,
+    difficulty_to_elo,
+    elo_to_skill,
+    skill_to_elo,
+    update_pairwise_elo,
+)
+
+
 @dataclass(frozen=True)
 class BotConfig:
     id: str
@@ -90,6 +103,8 @@ class BotConfig:
     use_pair_synergy: bool
     noise: float
     use_simple_endgame: bool = False
+    simple_endgame_scale: float = 1.0
+    simple_endgame_match_logic: bool = True
     simple_endgame_opp_drop: float = 3.5
     simple_endgame_safe_margin: float = 7.0
     simple_endgame_max_cap: float = 9.5
@@ -99,136 +114,97 @@ class BotConfig:
     buffer_penalty_weight: float = 0.0
     buffer_min_val: int = 6
     buffer_span: float = 6.0
+    expectimax_blend: float = 1.0
+    denial_scale: float = 1.0
+    spread_setup: Optional[bool] = None
+    elo: Optional[int] = None
     skill_value: Optional[float] = None
 
 
+PROFI_V4_FULL = BotConfig(
+    id="profi",
+    label="Profi v4 (1-Ply Distilled)",
+    elo=ELO_PROFI,
+    hidden_value_normal=3.8,
+    discard_min_gain=3.5,
+    use_expectimax_draw=True,
+    expectimax_blend=1.0,
+    two_ply_weight=0.0,
+    three_ply_gamma=0.0,
+    use_exact_endgame=False,
+    use_simple_endgame=True,
+    simple_endgame_scale=1.0,
+    simple_endgame_match_logic=True,
+    simple_endgame_opp_drop=3.5,
+    simple_endgame_safe_margin=7.0,
+    simple_endgame_max_cap=9.5,
+    simple_endgame_multi_cushion=0.65,
+    exact_denial_weight=0.0,
+    use_smart_hidden_tactics=True,
+    early_high_card_discount=0.85,
+    early_high_card_cap=4,
+    early_high_span=6.0,
+    early_flip_bonus=3.2,
+    early_flip_span=7.0,
+    buffer_penalty_weight=0.25,
+    buffer_min_val=6,
+    buffer_span=6.0,
+    high_pair_build_scale=0.65,
+    high_pair_break_scale=0.50,
+    pair_third_slot_rate=0.12,
+    triple_awareness=1.0,
+    avoid_negative_triple=True,
+    spread_setup=True,
+    use_endgame_control=True,
+    casual_endgame_restraint=False,
+    use_match_strategy="full",
+    use_next_player_denial=True,
+    denial_scale=1.0,
+    use_pair_synergy=True,
+    noise=0.0,
+)
+
+GODMODE_CONFIG = BotConfig(
+    id="godmode",
+    label="Godmode v3.1 (3-Ply + Exact Endgame + Exact Denial)",
+    elo=ELO_GODMODE,
+    hidden_value_normal=3.8,
+    discard_min_gain=3.5,
+    use_expectimax_draw=True,
+    expectimax_blend=1.0,
+    two_ply_weight=0.80,
+    three_ply_gamma=0.15,
+    use_exact_endgame=True,
+    use_simple_endgame=False,
+    exact_denial_weight=0.85,
+    use_smart_hidden_tactics=True,
+    early_high_card_discount=0.70,
+    early_high_card_cap=4,
+    early_high_span=8.0,
+    early_flip_bonus=2.5,
+    early_flip_span=9.0,
+    buffer_penalty_weight=0.0,
+    high_pair_build_scale=0.65,
+    high_pair_break_scale=0.50,
+    pair_third_slot_rate=0.12,
+    triple_awareness=1.0,
+    avoid_negative_triple=True,
+    spread_setup=True,
+    use_endgame_control=True,
+    casual_endgame_restraint=False,
+    use_match_strategy="full",
+    use_next_player_denial=True,
+    denial_scale=1.0,
+    use_pair_synergy=True,
+    noise=0.0,
+)
+
 BOT_DIFFICULTIES: dict[str, BotConfig] = {
-    "easy": BotConfig(
-        id="easy",
-        label="Easy",
-        hidden_value_normal=6.4,
-        discard_min_gain=0.5,
-        use_expectimax_draw=False,
-        two_ply_weight=0.0,
-        three_ply_gamma=0.0,
-        use_exact_endgame=False,
-        use_simple_endgame=False,
-        exact_denial_weight=0.0,
-        use_smart_hidden_tactics=False,
-        early_high_card_discount=0.0,
-        early_high_card_cap=4,
-        early_high_span=8.0,
-        early_flip_bonus=0.0,
-        early_flip_span=9.0,
-        buffer_penalty_weight=0.0,
-        high_pair_build_scale=0.0,
-        high_pair_break_scale=0.0,
-        pair_third_slot_rate=0.0,
-        triple_awareness=0.45,
-        avoid_negative_triple=False,
-        use_endgame_control=False,
-        casual_endgame_restraint=True,
-        use_match_strategy="none",
-        use_next_player_denial=False,
-        use_pair_synergy=False,
-        noise=2.3,
-    ),
-    "medium": BotConfig(
-        id="medium",
-        label="Medium",
-        hidden_value_normal=5.2,
-        discard_min_gain=1.9,
-        use_expectimax_draw=False,
-        two_ply_weight=0.0,
-        three_ply_gamma=0.0,
-        use_exact_endgame=False,
-        use_simple_endgame=False,
-        exact_denial_weight=0.0,
-        use_smart_hidden_tactics=False,
-        early_high_card_discount=0.0,
-        early_high_card_cap=4,
-        early_high_span=8.0,
-        early_flip_bonus=0.0,
-        early_flip_span=9.0,
-        buffer_penalty_weight=0.0,
-        high_pair_build_scale=0.0,
-        high_pair_break_scale=0.0,
-        pair_third_slot_rate=0.0,
-        triple_awareness=0.85,
-        avoid_negative_triple=True,
-        use_endgame_control=True,
-        casual_endgame_restraint=False,
-        use_match_strategy="basic",
-        use_next_player_denial=False,
-        use_pair_synergy=True,
-        noise=1.15,
-    ),
-    "profi": BotConfig(
-        id="profi",
-        label="Profi v4 (1-Ply Distilled)",
-        hidden_value_normal=3.8,
-        discard_min_gain=3.5,
-        use_expectimax_draw=True,
-        two_ply_weight=0.0,
-        three_ply_gamma=0.0,
-        use_exact_endgame=False,
-        use_simple_endgame=True,
-        simple_endgame_opp_drop=3.5,
-        simple_endgame_safe_margin=7.0,
-        simple_endgame_max_cap=9.5,
-        simple_endgame_multi_cushion=0.65,
-        exact_denial_weight=0.0,
-        use_smart_hidden_tactics=True,
-        early_high_card_discount=0.85,
-        early_high_card_cap=4,
-        early_high_span=6.0,
-        early_flip_bonus=3.2,
-        early_flip_span=7.0,
-        buffer_penalty_weight=0.25,
-        buffer_min_val=6,
-        buffer_span=6.0,
-        high_pair_build_scale=0.65,
-        high_pair_break_scale=0.50,
-        pair_third_slot_rate=0.12,
-        triple_awareness=1.0,
-        avoid_negative_triple=True,
-        use_endgame_control=True,
-        casual_endgame_restraint=False,
-        use_match_strategy="full",
-        use_next_player_denial=True,
-        use_pair_synergy=True,
-        noise=0.0,
-    ),
-    "godmode": BotConfig(
-        id="godmode",
-        label="Godmode v3.1 (3-Ply + Exact Endgame + Exact Denial)",
-        hidden_value_normal=3.8,
-        discard_min_gain=3.5,
-        use_expectimax_draw=True,
-        two_ply_weight=0.80,
-        three_ply_gamma=0.15,
-        use_exact_endgame=True,
-        use_simple_endgame=False,
-        exact_denial_weight=0.85,
-        use_smart_hidden_tactics=True,
-        early_high_card_discount=0.70,
-        early_high_card_cap=4,
-        early_high_span=8.0,
-        early_flip_bonus=2.5,
-        early_flip_span=9.0,
-        buffer_penalty_weight=0.0,
-        high_pair_build_scale=0.65,
-        high_pair_break_scale=0.50,
-        pair_third_slot_rate=0.12,
-        triple_awareness=1.0,
-        avoid_negative_triple=True,
-        use_endgame_control=True,
-        casual_endgame_restraint=False,
-        use_match_strategy="full",
-        use_next_player_denial=True,
-        use_pair_synergy=True,
-        noise=0.0,
-    ),
+    "easy": replace(build_curriculum_bot_config(PROFI_V4_FULL, 650), id="easy", label="Beginner (650)"),
+    "medium": replace(build_curriculum_bot_config(PROFI_V4_FULL, 1000), id="medium", label="Casual (1000)"),
+    "tactician": replace(build_curriculum_bot_config(PROFI_V4_FULL, 1250), id="tactician", label="Tactician (1250)"),
+    "profi": PROFI_V4_FULL,
+    "godmode": GODMODE_CONFIG,
 }
 
 # Aliases for compatibility with JS tier names
@@ -321,6 +297,7 @@ class _SimpleEndgameContext:
     is_match_deciding: bool
     lowest_opp_adj: float
     lowest_opp_proj_total: float
+    penalty_scale: float
     max_stall_cap: float
     safe_margin: float
     turn_counter: int
@@ -366,9 +343,10 @@ def _build_simple_endgame_context(
         my_total=me.total_score,
         is_points=is_points,
         target_pts=target_pts,
-        is_match_deciding=is_final_fixed or any_opp_near_bust,
+        is_match_deciding=cfg.simple_endgame_match_logic and (is_final_fixed or any_opp_near_bust),
         lowest_opp_adj=lowest_opp_adj,
         lowest_opp_proj_total=lowest_opp_proj_total,
+        penalty_scale=cfg.simple_endgame_scale,
         max_stall_cap=cfg.simple_endgame_max_cap,
         safe_margin=cfg.simple_endgame_safe_margin,
         turn_counter=state.turn_counter,
@@ -399,7 +377,7 @@ def _eval_simple_endgame_penalty(eg_ctx: _SimpleEndgameContext, final_s: float) 
         elif my_proj < eg_ctx.lowest_opp_proj_total - 2.0 and est_doub_prob < 0.25:
             penalty -= 2.5
 
-    return min(cap, penalty)
+    return min(cap, penalty) * eg_ctx.penalty_scale
 
 
 def _clamp01(x: float) -> float:
@@ -412,112 +390,23 @@ def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
 
 
-def create_adaptive_bot_config(raw_skill: float) -> BotConfig:
-    """Continuous interpolation across Easy (0.0) -> Medium (1/3) -> Profi (2/3) -> Godmode (1.0)."""
-    skill = _clamp01(raw_skill)
-    easy = BOT_DIFFICULTIES["easy"]
-    med = BOT_DIFFICULTIES["medium"]
-    profi = BOT_DIFFICULTIES["profi"]
-    godmode = BOT_DIFFICULTIES["godmode"]
-
-    if skill <= 1.0 / 3.0:
-        t = skill * 3.0
-        return BotConfig(
-            id="adaptive",
-            label=f"Adaptive ({skill:.2f})",
-            skill_value=skill,
-            hidden_value_normal=_lerp(easy.hidden_value_normal, med.hidden_value_normal, t),
-            discard_min_gain=_lerp(easy.discard_min_gain, med.discard_min_gain, t),
-            use_expectimax_draw=False,
-            two_ply_weight=0.0,
-            three_ply_gamma=0.0,
-            use_exact_endgame=False,
-            use_simple_endgame=False,
-            exact_denial_weight=0.0,
-            use_smart_hidden_tactics=False,
-            early_high_card_discount=0.0,
-            early_high_card_cap=4,
-            early_high_span=8.0,
-            early_flip_bonus=0.0,
-            early_flip_span=9.0,
-            buffer_penalty_weight=0.0,
-            high_pair_build_scale=0.0,
-            high_pair_break_scale=0.0,
-            pair_third_slot_rate=0.0,
-            triple_awareness=_lerp(easy.triple_awareness, med.triple_awareness, t),
-            avoid_negative_triple=t >= 0.45,
-            use_endgame_control=t >= 0.5,
-            casual_endgame_restraint=t < 0.5,
-            use_match_strategy="basic" if t >= 0.7 else "none",
-            use_next_player_denial=False,
-            use_pair_synergy=t >= 0.55,
-            noise=_lerp(easy.noise, med.noise, t),
-        )
-
-    if skill <= 2.0 / 3.0:
-        t = (skill - 1.0 / 3.0) * 3.0
-        return BotConfig(
-            id="adaptive",
-            label=f"Adaptive ({skill:.2f})",
-            skill_value=skill,
-            hidden_value_normal=_lerp(med.hidden_value_normal, profi.hidden_value_normal, t),
-            discard_min_gain=_lerp(med.discard_min_gain, profi.discard_min_gain, t),
-            use_expectimax_draw=t >= 0.6,
-            two_ply_weight=0.0,
-            three_ply_gamma=0.0,
-            use_exact_endgame=False,
-            use_simple_endgame=t >= 0.6,
-            simple_endgame_opp_drop=profi.simple_endgame_opp_drop,
-            simple_endgame_safe_margin=profi.simple_endgame_safe_margin,
-            simple_endgame_max_cap=profi.simple_endgame_max_cap,
-            simple_endgame_multi_cushion=profi.simple_endgame_multi_cushion,
-            exact_denial_weight=0.0,
-            use_smart_hidden_tactics=t >= 0.35,
-            early_high_card_discount=_lerp(0.0, profi.early_high_card_discount, t),
-            early_high_card_cap=profi.early_high_card_cap,
-            early_high_span=_lerp(8.0, profi.early_high_span, t),
-            early_flip_bonus=_lerp(0.0, profi.early_flip_bonus, t),
-            early_flip_span=_lerp(9.0, profi.early_flip_span, t),
-            buffer_penalty_weight=_lerp(0.0, profi.buffer_penalty_weight, t),
-            buffer_min_val=profi.buffer_min_val,
-            buffer_span=profi.buffer_span,
-            high_pair_build_scale=_lerp(0.0, profi.high_pair_build_scale, t),
-            high_pair_break_scale=_lerp(0.0, profi.high_pair_break_scale, t),
-            pair_third_slot_rate=_lerp(0.0, profi.pair_third_slot_rate, t),
-            triple_awareness=_lerp(med.triple_awareness, profi.triple_awareness, t),
-            avoid_negative_triple=True,
-            use_endgame_control=True,
-            casual_endgame_restraint=False,
-            use_match_strategy="full" if t >= 0.65 else "basic",
-            use_next_player_denial=t >= 0.5,
-            use_pair_synergy=True,
-            noise=_lerp(med.noise, profi.noise, t),
-        )
-
-    t = (skill - 2.0 / 3.0) * 3.0
-    use_exact_eg = t >= 0.35
-    return replace(
-        profi,
-        id="adaptive",
-        label=f"Adaptive ({skill:.2f})",
-        skill_value=skill,
-        early_high_card_discount=_lerp(profi.early_high_card_discount, godmode.early_high_card_discount, t),
-        early_high_span=_lerp(profi.early_high_span, godmode.early_high_span, t),
-        early_flip_bonus=_lerp(profi.early_flip_bonus, godmode.early_flip_bonus, t),
-        early_flip_span=_lerp(profi.early_flip_span, godmode.early_flip_span, t),
-        buffer_penalty_weight=_lerp(profi.buffer_penalty_weight, godmode.buffer_penalty_weight, t),
-        two_ply_weight=_lerp(0.0, godmode.two_ply_weight, t),
-        three_ply_gamma=_lerp(0.0, godmode.three_ply_gamma, (t - 0.4) / 0.6) if t >= 0.4 else 0.0,
-        use_exact_endgame=use_exact_eg,
-        use_simple_endgame=not use_exact_eg,
-        exact_denial_weight=_lerp(0.0, godmode.exact_denial_weight, t),
-    )
+def create_adaptive_bot_config(raw_skill_or_elo: float) -> BotConfig:
+    """Continuous curriculum BotConfig for any Elo (600..1500) or legacy [0, 1] skill."""
+    if not (math.isnan(raw_skill_or_elo) or math.isinf(raw_skill_or_elo)) and raw_skill_or_elo > 1.01:
+        return build_curriculum_bot_config(PROFI_V4_FULL, raw_skill_or_elo, adaptive=True)
+    skill = _clamp01(raw_skill_or_elo)
+    if skill >= 0.999:
+        return replace(GODMODE_CONFIG, id="adaptive", label="Adaptive (Godmode)", skill_value=1.0)
+    elo = skill_to_elo(min(1.0, skill / (2.0 / 3.0)))
+    return build_curriculum_bot_config(PROFI_V4_FULL, elo, adaptive=True)
 
 
 def get_bot_config(difficulty: str | BotConfig) -> BotConfig:
     if isinstance(difficulty, BotConfig):
         return difficulty
     if isinstance(difficulty, str):
+        if difficulty.startswith("elo:"):
+            return build_curriculum_bot_config(PROFI_V4_FULL, float(difficulty.split(":", 1)[1]))
         if difficulty.startswith("adaptive:"):
             return create_adaptive_bot_config(float(difficulty.split(":", 1)[1]))
         key = _ALIASES.get(difficulty, difficulty)
@@ -1374,21 +1263,35 @@ def _evaluate_best_swap(
                 gain += match_ctx.close_urgency
 
         # Next-player denial (Exact 1-step opponent model for Godmode, heuristic feed penalty for Profi)
+        den_scale = cfg.denial_scale
         if god_ctx is not None and god_ctx.opp_model is not None:
             if completes_triple:
                 gain -= god_ctx.exact_dw * god_ctx.opp_model.extra[incoming_value + 2]
             elif cell.revealed:
                 assert isinstance(cell.value, int)
                 gain -= god_ctx.exact_dw * god_ctx.opp_model.extra[cell.value + 2]
-                if god_ctx.heuristic_denial_scale > 0.0 and cfg.use_next_player_denial and next_player is not None:
-                    gain -= god_ctx.heuristic_denial_scale * _compute_discard_feed_penalty(
-                        cell.value, next_player.board
+                if (
+                    god_ctx.heuristic_denial_scale > 0.0
+                    and cfg.use_next_player_denial
+                    and den_scale > 0.0
+                    and next_player is not None
+                ):
+                    gain -= (
+                        god_ctx.heuristic_denial_scale
+                        * den_scale
+                        * _compute_discard_feed_penalty(cell.value, next_player.board)
                     )
             else:
                 gain -= god_ctx.exact_dw * god_ctx.opp_model.avg_extra
-        elif cfg.use_next_player_denial and cell.revealed and next_player is not None and not completes_triple:
+        elif (
+            cfg.use_next_player_denial
+            and den_scale > 0.0
+            and cell.revealed
+            and next_player is not None
+            and not completes_triple
+        ):
             assert isinstance(cell.value, int)
-            gain -= _compute_discard_feed_penalty(cell.value, next_player.board)
+            gain -= den_scale * _compute_discard_feed_penalty(cell.value, next_player.board)
 
         if cfg.noise > 0.0:
             gain += (rng() - 0.5) * 2.0 * cfg.noise
@@ -1445,19 +1348,23 @@ def _compute_discard_baseline(
     if god_ctx is not None and god_ctx.w2 > 0.0:
         baseline += god_ctx.flip_future_delta
 
+    den_scale = cfg.denial_scale
     if god_ctx is not None and god_ctx.opp_model is not None:
         baseline -= god_ctx.exact_dw * god_ctx.opp_model.extra[card_value + 2]
         if (
             god_ctx.heuristic_denial_scale > 0.0
             and cfg.use_next_player_denial
+            and den_scale > 0.0
             and next_player is not None
             and next_player.id != my_id
         ):
-            baseline -= god_ctx.heuristic_denial_scale * _compute_discard_feed_penalty(
-                card_value, next_player.board
+            baseline -= (
+                god_ctx.heuristic_denial_scale
+                * den_scale
+                * _compute_discard_feed_penalty(card_value, next_player.board)
             )
-    elif cfg.use_next_player_denial and next_player is not None and next_player.id != my_id:
-        baseline -= _compute_discard_feed_penalty(card_value, next_player.board)
+    elif cfg.use_next_player_denial and den_scale > 0.0 and next_player is not None and next_player.id != my_id:
+        baseline -= den_scale * _compute_discard_feed_penalty(card_value, next_player.board)
     return baseline
 
 
@@ -1554,7 +1461,11 @@ def choose_bot_action(
         hidden_indices = [i for i in range(12) if not player.board[i].removed and not player.board[i].revealed]
         if not hidden_indices:
             return None
-        spread = cfg.id != "easy" and (cfg.skill_value is None or cfg.skill_value >= 0.16)
+        spread = (
+            cfg.spread_setup
+            if cfg.spread_setup is not None
+            else (cfg.id != "easy" and (cfg.skill_value is None or cfg.skill_value >= 0.16))
+        )
         if player.setup_flips_done == 1 and spread:
             revealed_cols = {i % 4 for i in range(12) if player.board[i].revealed}
             other_cols = [i for i in hidden_indices if (i % 4) not in revealed_cols]
@@ -1676,7 +1587,13 @@ def choose_bot_action(
                 god_ctx,
                 simple_eg_ctx,
             )
-            if cfg.use_expectimax_draw:
+            dyn_threshold = (
+                0.5
+                if (best_swap is not None and best_swap.completes_profitable_triple)
+                else (min(cfg.discard_min_gain, 2.0) if is_final_turn else cfg.discard_min_gain)
+            )
+            exp_blend = cfg.expectimax_blend if cfg.use_expectimax_draw else 0.0
+            if exp_blend > 0.0:
                 expected_deck_gain = _compute_expected_deck_gain(
                     player.board,
                     hidden_val,
@@ -1692,15 +1609,13 @@ def choose_bot_action(
                     if (cfg.use_exact_endgame or cfg.use_simple_endgame)
                     else expected_deck_gain
                 )
-                if best_swap is not None and best_swap.score > min_accept:
+                eff_threshold = (
+                    min_accept if exp_blend >= 1.0 else _lerp(dyn_threshold, min_accept, exp_blend)
+                )
+                if best_swap is not None and best_swap.score > eff_threshold:
                     return Action(type="draw_discard")
                 return Action(type="draw_deck")
 
-            dyn_threshold = (
-                0.5
-                if (best_swap is not None and best_swap.completes_profitable_triple)
-                else (min(cfg.discard_min_gain, 2.0) if is_final_turn else cfg.discard_min_gain)
-            )
             if best_swap is not None and best_swap.score > dyn_threshold:
                 return Action(type="draw_discard")
         return Action(type="draw_deck")

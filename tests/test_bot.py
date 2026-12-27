@@ -10,6 +10,7 @@ from skyjo_bot import (
     Action,
     CARD_DISTRIBUTION,
     CardCell,
+    PROFI_V4_FULL,
     Phase,
     TOTAL_DECK_CARDS,
     apply_action,
@@ -19,6 +20,7 @@ from skyjo_bot import (
     get_bot_config,
     sanitize_state_for_player,
     start_new_round,
+    update_pairwise_elo,
 )
 
 
@@ -179,7 +181,23 @@ class TestSkyjoEngineAndBot(unittest.TestCase):
         self.assertEqual(get_bot_config("adaptive:1.0").three_ply_gamma, 0.15)
         self.assertTrue(get_bot_config("adaptive:1.0").use_exact_endgame)
         self.assertEqual(get_bot_config("adaptive:1.0").exact_denial_weight, 0.85)
-        self.assertEqual(get_bot_config("adaptive:0.0").hidden_value_normal, 6.4)
+        # Continuous 5-stage Taktik-Curriculum invariants
+        cfg_600 = get_bot_config("elo:600")
+        cfg_1150 = get_bot_config("elo:1150")
+        cfg_1500 = get_bot_config("elo:1500")
+        self.assertGreater(cfg_600.hidden_value_normal, 6.0)
+        self.assertGreater(cfg_600.noise, 1.0)
+        self.assertEqual(cfg_1150.noise, 0.0)
+        self.assertEqual(cfg_1500.noise, 0.0)
+        self.assertEqual(cfg_1500.early_high_card_discount, PROFI_V4_FULL.early_high_card_discount)
+        self.assertEqual(cfg_1500.buffer_penalty_weight, PROFI_V4_FULL.buffer_penalty_weight)
+        self.assertEqual(cfg_1500.denial_scale, 1.0)
+        self.assertEqual(cfg_1500.expectimax_blend, 1.0)
+        # Pairwise Elo update sanity check (win vs stronger raises Elo, loss vs weaker lowers Elo)
+        win_res = update_pairwise_elo(1000, my_score=35, opponent_scores=[70, 82, 95], opponent_difficulties=["elo:1250", "elo:1250", "elo:1250"], games_played=10)
+        loss_res = update_pairwise_elo(1000, my_score=105, opponent_scores=[40, 55, 60], opponent_difficulties=["elo:800", "elo:800", "elo:800"], games_played=10)
+        self.assertGreater(win_res["delta"], 0)
+        self.assertLess(loss_res["delta"], 0)
 
 
 if __name__ == "__main__":
