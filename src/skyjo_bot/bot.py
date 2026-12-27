@@ -1286,7 +1286,7 @@ def _choose_best_flip_index(board: Sequence[CardCell], cfg: BotConfig, rng: RngF
         if cell.removed or cell.revealed:
             continue
         if cfg.use_smart_hidden_tactics:
-            prio = float(compute_smart_flip_priority(board, idx)) + rng() * 0.01
+            prio = float(compute_smart_flip_priority(board, idx)) + (rng() * 0.01 if cfg.noise > 0.0 else 0.0)
         else:
             prio = rng() * 0.25
             if cfg.use_pair_synergy:
@@ -1303,7 +1303,7 @@ def _choose_best_flip_index(board: Sequence[CardCell], cfg: BotConfig, rng: RngF
                     prio += 0.4
         candidates.append((prio, idx))
 
-    candidates.sort(key=lambda item: item[0], reverse=True)
+    candidates.sort(key=lambda item: (-item[0], item[1]))
     return candidates[0][1] if candidates else 0
 
 
