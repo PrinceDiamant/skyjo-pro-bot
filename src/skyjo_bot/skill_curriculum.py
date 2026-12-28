@@ -107,7 +107,8 @@ def difficulty_to_elo(difficulty: str | BotConfig) -> int:
     if difficulty.startswith("adaptive:"):
         val = float(difficulty[9:])
         if val <= 1.01:
-            return clamp_curriculum_elo(skill_to_elo(val))
+            # Same legacy scale as create_adaptive_bot_config: 2/3 is full Profi, 1.0 is Godmode
+            return ELO_GODMODE if val >= 0.999 else clamp_curriculum_elo(skill_to_elo(val * 1.5))
         return clamp_curriculum_elo(val)
     mapping = {
         "easy": 650,
@@ -118,7 +119,7 @@ def difficulty_to_elo(difficulty: str | BotConfig) -> int:
         "expert": ELO_GODMODE,
         "godmode": ELO_GODMODE,
     }
-    return mapping.get(difficulty, 1000)
+    return mapping.get(difficulty, ELO_PROFI)  # get_bot_config also falls back to Profi
 
 
 def build_curriculum_bot_config(
@@ -193,16 +194,19 @@ def update_pairwise_elo(
 ) -> dict[str, float | int]:
     """Chess.com-style Pairwise Elo rating update for 2-8 player Skyjo matches."""
     prev_elo = clamp_player_elo(current_elo)
+    n_scores = len(opponent_scores) if opponent_scores is not None else total_players - 1
     opp_elos = (
         [difficulty_to_elo(d) for d in opponent_difficulties]
         if opponent_difficulties
-        else [prev_elo] * max(1, total_players - 1)
+        else [prev_elo] * max(1, n_scores)
     )
     n_opp = len(opp_elos)
+    if opponent_scores is not None and len(opponent_scores) != n_opp:
+        raise ValueError(f"Got {len(opponent_scores)} opponent scores but {n_opp} opponent difficulties.")
     actual_sum = 0.0
     expected_sum = 0.0
 
-    if my_score is not None and opponent_scores is not None and len(opponent_scores) == n_opp:
+    if my_score is not None and opponent_scores is not None:
         for os_val, oe in zip(opponent_scores, opp_elos):
             actual_sum += 1.0 if my_score < os_val else (0.5 if my_score == os_val else 0.0)
             expected_sum += 1.0 / (1.0 + math.pow(10.0, (oe - prev_elo) / 400.0))
