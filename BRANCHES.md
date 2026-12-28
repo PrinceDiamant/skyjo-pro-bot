@@ -1,6 +1,7 @@
 # Was steckt in welchem Branch?
 
-Jeder Branch startet bei `main`, behebt genau ein Thema und lässt sich einzeln übernehmen. Die Reihenfolge ist egal.
+Jeder Branch behandelt genau ein Thema. Alle starten bei `main` und lassen sich in beliebiger Reihenfolge einzeln übernehmen.
+Einzige Ausnahme: `feature/spielerlebnis` baut auf den anderen sechs auf und kommt zuletzt.
 
 | Branch | Was er bringt | Geänderte Dateien | Test |
 | --- | --- | --- | --- |
@@ -10,7 +11,8 @@ Jeder Branch startet bei `main`, behebt genau ein Thema und lässt sich einzeln 
 | `fix/elo-rating` | Niederlage brachte ohne Bot-Stufen +15 Elo, alte `adaptive:0..1`-Bots waren bis 135 Elo zu niedrig bewertet | `skill_curriculum.py` | `test_elo.py` |
 | `fix/engine-validation` | Falsche Spielerzahl, doppelte IDs, ungültige Felder und zu früher Rundenstart werden sauber abgelehnt | `engine.py` | `test_engine_validation.py` |
 | `fix/benchmark` | `benchmarks/benchmark.py` startet wieder | `benchmark.py` | `test_benchmark.py` |
-| `alles-zusammen` | Alle sechs Branches zusammengeführt, dazu diese Übersicht | alle oben | alle |
+| `feature/spielerlebnis` | **Neue Funktionen:** Tagesrunde, Tipps, Erfolge, Kartenrücken, Bot-Tempo, Austeilen, Drilling- und Siegeffekte, Punkteverlauf | `web/erlebnis*`, Anleitung in `web/ERLEBNIS.md` | `web/erlebnis.test.mjs`, `web/handy-check.mjs` |
+| `alles-zusammen` | Alle sieben Branches zusammengeführt, dazu diese Übersicht | alle oben | alle |
 
 ## Ansehen und übernehmen
 

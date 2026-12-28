@@ -1,0 +1,187 @@
+/* Spielerlebnis für Skyjo Online. Nach styles.css und handy.css laden. */
+
+/* Tagesrunde auf der Startseite */
+.tages-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 56px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tages-btn:active { transform: scale(0.97); }
+.tages-btn strong { font-size: 15px; }
+.tages-btn span { font-size: 12.5px; color: var(--text-muted); }
+
+.tempo-wahl { grid-template-columns: repeat(3, 1fr); }
+
+/* Tipp */
+.tipp-btn {
+  position: relative;
+  min-width: 52px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface-2);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tipp-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 44px;
+  transform: translateY(-50%);
+}
+.my-bar { min-height: 28px; }
+.tipp-ziel .skyjo-card,
+.btn.tipp-ziel {
+  animation: none !important;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 7px var(--teal-accent) !important;
+}
+
+/* Effekte */
+#effekt-ebene {
+  position: fixed;
+  inset: 0;
+  z-index: 970;
+  overflow: hidden;
+  pointer-events: none;
+}
+.funke {
+  position: absolute;
+  width: 8px;
+  height: 11px;
+  border-radius: 2px;
+}
+.punkte-pop {
+  position: absolute;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--toast-bg);
+  color: #fff;
+  font-family: var(--font-card);
+  font-size: 18px;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+.punkte-pop.gut { background: #1f7a3a; }
+.punkte-pop.schlecht { background: #a93030; }
+.punkte-pop.gross {
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-size: 22px;
+}
+
+/* Rundenende */
+.verlauf { margin: 14px 0 0; }
+.verlauf figcaption { font-size: 12.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; }
+.verlauf svg { display: block; width: 100%; height: auto; }
+.verlauf text { font-size: 11.5px; font-weight: 700; fill: var(--text-main); }
+.verlauf text.achse { font-size: 10.5px; font-weight: 600; fill: var(--text-muted); }
+.verlauf polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.verlauf .raster { stroke: var(--border-subtle); stroke-width: 1; }
+.verlauf .andere { stroke: var(--text-faint); opacity: 0.6; }
+.verlauf .ich { stroke: var(--verlauf-ich, var(--amber)); stroke-width: 3; }
+.verlauf circle { fill: var(--verlauf-ich, var(--amber)); stroke: var(--bg-surface); stroke-width: 2; }
+html[data-theme='light'] .verlauf { --verlauf-ich: #a66f00; }
+
+.genauigkeit { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.genauigkeit strong { font-family: var(--font-card); font-size: 26px; white-space: nowrap; }
+.genauigkeit span { font-size: 12.5px; line-height: 1.35; color: var(--text-muted); }
+
+.erfolg-neu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-size: 13.5px;
+}
+.erfolg-neu span { font-size: 12.5px; }
+
+/* Sammlung */
+.ruecken-reihe { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px 8px; }
+.ruecken-wahl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: none;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.ruecken-wahl[aria-pressed='true'] { border-color: var(--amber); }
+.ruecken-wahl:disabled { cursor: default; }
+.ruecken-wahl:disabled .skyjo-card { opacity: 0.35; }
+.ruecken-wahl .skyjo-card { width: 50px; height: 70px; aspect-ratio: auto; }
+.ruecken-wahl strong { font-size: 13px; }
+.ruecken-wahl small { font-size: 11px; color: var(--text-muted); }
+
+.erfolge { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.erfolge li { display: flex; align-items: center; gap: 12px; }
+.erfolge i {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  font: 800 13px var(--font-ui);
+}
+.erfolge .ok i { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
+.erfolge strong { display: block; font-size: 14px; }
+.erfolge div span { font-size: 12.5px; color: var(--text-muted); }
+.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Kartenrücken: [data-ruecken] für den Tisch, [data-muster] für die Vorschau */
+html[data-ruecken='nacht'] .card-back:not(.compact-back, [data-muster]),
+.card-back[data-muster='nacht'] {
+  background:
+    radial-gradient(circle at 24% 20%, #fff 0 1.5px, transparent 2px),
+    radial-gradient(circle at 72% 14%, #fff 0 1px, transparent 1.5px),
+    radial-gradient(circle at 84% 78%, #fff 0 1.5px, transparent 2px),
+    radial-gradient(circle at 16% 84%, #fff 0 1px, transparent 1.5px),
+    linear-gradient(170deg, #1b2350, #0a0e26);
+}
+html[data-ruecken='welle'] .card-back:not(.compact-back, [data-muster]),
+.card-back[data-muster='welle'] {
+  background: repeating-radial-gradient(circle at 50% 120%, #1c7fa6 0 7px, #135d7c 7px 14px);
+}
+html[data-ruecken='raute'] .card-back:not(.compact-back, [data-muster]),
+.card-back[data-muster='raute'] {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 11px),
+    #8c2436;
+}
+html[data-ruecken='gold'] .card-back:not(.compact-back, [data-muster]),
+.card-back[data-muster='gold'] {
+  background: linear-gradient(135deg, #7a5410, #e3b341 32%, #fbe7a1 48%, #c48f22 64%, #7a5410);
+}
+.card-back[data-muster='mosaik'] {
+  background:
+    linear-gradient(135deg, rgba(214, 72, 72, 0.64) 0 24%, transparent 24%),
+    linear-gradient(225deg, rgba(235, 198, 66, 0.66) 0 28%, transparent 28%),
+    linear-gradient(45deg, rgba(96, 174, 80, 0.66) 0 32%, transparent 32%),
+    linear-gradient(315deg, rgba(78, 64, 126, 0.72) 0 36%, transparent 36%),
+    linear-gradient(160deg, #235f86 0%, #163d5c 100%);
+}

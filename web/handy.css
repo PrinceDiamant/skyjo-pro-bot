@@ -57,7 +57,7 @@
     --strip: calc(var(--rows) * (52px + 3 * var(--m)) + (var(--rows) - 1) * 6px);
     --ch: clamp(
       40px,
-      calc((100dvh - var(--safe-y) - 14px - 38px - 18px - var(--strip) - var(--mid) - 34px - 18px) / 3),
+      calc((100dvh - var(--safe-y) - 14px - 38px - 18px - var(--strip) - var(--mid) - 38px - 18px) / 3),
       128px
     );
     max-width: none;
@@ -202,7 +202,7 @@
   .view-table {
     --ph: clamp(70px, 24dvh, 96px);
     --m: clamp(13px, 4.4dvh, 19px);
-    --ch: calc((100dvh - var(--safe-y) - 14px - 38px - 6px - 34px - 16px) / 3);
+    --ch: calc((100dvh - var(--safe-y) - 14px - 38px - 6px - 38px - 16px) / 3);
     padding-left: calc(10px + env(safe-area-inset-left, 0px));
     padding-right: calc(10px + env(safe-area-inset-right, 0px));
   }

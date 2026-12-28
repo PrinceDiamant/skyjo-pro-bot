@@ -1,0 +1,272 @@
+diff --git a/js/app.js b/js/app.js
+index 7ef4a3c..162d4cd 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -47,6 +47,8 @@ import {
+   showFinalRoundBanner,
+ } from './card-anim.js';
+ import { renderQrSvg } from './qr.js';
++import * as erlebnis from './erlebnis.js';
++import { deckRng, zugRng } from './erlebnis-regeln.js';
+ 
+ const BOT_NAMES = ['Klara', 'Milo', 'Nora', 'Timo', 'Lina', 'Felix', 'Hannah', 'Emil'];
+ const THEME_KEY = 'skyjo_theme_v2';
+@@ -188,6 +190,7 @@ function setView(viewName, { recordPrev = true } = {}) {
+   } else if (viewName === 'online') {
+     updateOnlineIndicator();
+   }
++  erlebnis.beiAnsicht(viewName);
+ }
+ 
+ const BACK_BUTTONS = {
+@@ -255,10 +258,12 @@ function closeAllModals() {
+   document.querySelectorAll('.modal-backdrop').forEach((el) => el.classList.add('hidden'));
+ }
+ 
+-function openConfirmModal({ title, description, confirmLabel = 'Bestätigen', onConfirm }) {
++function openConfirmModal({ title, description, confirmLabel = 'Bestätigen', danger = true, onConfirm }) {
+   $('modal-confirm-title').textContent = title;
+   $('modal-confirm-desc').textContent = description;
+   $('btn-confirm-ok').textContent = confirmLabel;
++  $('btn-confirm-ok').classList.toggle('btn-danger', danger);
++  $('btn-confirm-ok').classList.toggle('btn-amber', !danger);
+   appState.confirmAction = onConfirm;
+   openModal('modal-confirm');
+ }
+@@ -557,12 +562,30 @@ function setAllSpBots(diffTag) {
+ // SINGLEPLAYER ENGINE + SAVE / RESUME
+ // ============================================================================
+ 
+-function startSingleplayerGame() {
++// A saved game must never disappear without asking
++function confirmReplaceSavedGame(start) {
++  if (!loadSavedSingleplayerGame()) return start();
++  openConfirmModal({
++    title: 'Gespeicherte Partie ersetzen?',
++    description: 'Du hast noch eine angefangene Partie. Wenn du neu startest, ist sie weg.',
++    confirmLabel: 'Neu starten',
++    onConfirm: start,
++  });
++}
++
++function startDailyGame(tag) {
++  if (loadSavedSingleplayerGame()?.state.tagesrunde === tag) resumeSavedSingleplayerGame();
++  else confirmReplaceSavedGame(() => startSingleplayerGame(tag));
++}
++
++function startSingleplayerGame(tag = null) {
+   stopSingleplayerTimers();
+   clearDeferredBannerTimer();
+   clearSavedSingleplayerGame();
+ 
+-  const cfg = appState.spConfig;
++  const cfg = tag
++    ? { ...erlebnis.TAGES_REGELN, playerCount: 4, botDifficulties: Array(3).fill(erlebnis.TAGES_GEGNER) }
++    : appState.spConfig;
+   const myName = getEffectiveName();
+   const players = [{ id: 'me', name: myName, isBot: false, botDifficulty: 'medium' }];
+   const curElo = loadAdaptiveSkillState().elo;
+@@ -592,7 +615,8 @@ function startSingleplayerGame() {
+     endMode: cfg.endMode,
+     targetPoints: cfg.targetPoints,
+     targetRounds: cfg.targetRounds,
+-  });
++  }, deckRng(tag, 1));
++  if (tag) appState.spRawState.tagesrunde = tag;
+ 
+   setView('game');
+   syncSingleplayerView();
+@@ -644,11 +668,13 @@ function clearDeferredBannerTimer() {
+ function handleSingleplayerAction(action) {
+   if (!appState.spRawState) return;
+   clearDeferredBannerTimer();
+-  const result = applyAction(appState.spRawState, 'me', action);
++  const rating = erlebnis.bewerteZug(appState.spRawState, action);
++  const result = applyAction(appState.spRawState, 'me', action, zugRng(appState.spRawState));
+   if (!result.ok) {
+     showToast(result.error);
+     return;
+   }
++  erlebnis.merkeZug(appState.spRawState, rating);
+ 
+   processActionFeedback(result.events, true);
+   syncSingleplayerView();
+@@ -667,14 +693,14 @@ function scheduleSingleplayerBots() {
+       appState.spBotTimer = setTimeout(() => {
+         appState.spBotTimer = null;
+         if (!appState.spRawState || appState.spRawState.phase !== PHASES.SETUP_FLIP) return;
+-        const act = chooseBotAction(appState.spRawState, pendingBot.id, pendingBot.botDifficulty);
++        const act = chooseBotAction(appState.spRawState, pendingBot.id, pendingBot.botDifficulty, zugRng(appState.spRawState));
+         if (act) {
+-          const res = applyAction(appState.spRawState, pendingBot.id, act);
++          const res = applyAction(appState.spRawState, pendingBot.id, act, zugRng(appState.spRawState));
+           if (res.ok) processActionFeedback(res.events, false);
+           syncSingleplayerView();
+           scheduleSingleplayerBots();
+         }
+-      }, 420);
++      }, 420 * erlebnis.botTempo() + erlebnis.wartezeitAusteilen());
+     }
+     return;
+   }
+@@ -690,14 +716,14 @@ function scheduleSingleplayerBots() {
+       if (!appState.spRawState) return;
+       const cur = appState.spRawState.players[appState.spRawState.activePlayerIndex];
+       if (!cur || !cur.isBot) return;
+-      const act = chooseBotAction(appState.spRawState, cur.id, cur.botDifficulty);
++      const act = chooseBotAction(appState.spRawState, cur.id, cur.botDifficulty, zugRng(appState.spRawState));
+       if (act) {
+-        const res = applyAction(appState.spRawState, cur.id, act);
++        const res = applyAction(appState.spRawState, cur.id, act, zugRng(appState.spRawState));
+         if (res.ok) processActionFeedback(res.events, false);
+         syncSingleplayerView();
+         scheduleSingleplayerBots();
+       }
+-    }, stepDelay);
++    }, stepDelay * erlebnis.botTempo());
+   }
+ }
+ 
+@@ -705,10 +731,10 @@ function syncSingleplayerView() {
+   const sanitized = sanitizeStateForPlayer(appState.spRawState, 'me');
+   appState.currentViewState = sanitized;
+ 
+-  if (
++  const isNewRoundResult =
+     (sanitized.phase === PHASES.ROUND_OVER || sanitized.phase === PHASES.GAME_OVER) &&
+-    appState.spRecordedRound < sanitized.roundNumber
+-  ) {
++    appState.spRecordedRound < sanitized.roundNumber;
++  if (isNewRoundResult) {
+     appState.spRecordedRound = sanitized.roundNumber;
+     const me = sanitized.players.find((p) => p.id === 'me');
+     if (me && typeof me.lastRoundScore === 'number') {
+@@ -722,6 +748,7 @@ function syncSingleplayerView() {
+     if (me) {
+       recordSingleplayerGame(me.totalScore, sanitized.winners.includes('me'));
+ 
++      if (!appState.spRawState.tippGenutzt) {
+       const oppPlayers = appState.spRawState.players.filter((p) => p.id !== 'me');
+       const oppScores = oppPlayers.map((p) => p.totalScore);
+       const oppDiffs = oppPlayers.map((p) => p.botDifficulty);
+@@ -739,8 +766,12 @@ function syncSingleplayerView() {
+         gamesRated: curEloState.gamesRated + 1,
+       });
+       appState.spLastSkillChange = change;
++      }
+     }
+   }
++  if (isNewRoundResult) {
++    erlebnis.werteAus({ roh: appState.spRawState, stats: loadStats(), elo: loadAdaptiveSkillState().elo });
++  }
+ 
+   // Save after every move: phones may close the tab at any time
+   if (sanitized.phase !== PHASES.GAME_OVER) {
+@@ -1262,7 +1293,10 @@ function handleMultiplayerRoomState(roomMsg) {
+     }
+     if (prevGame && roomMsg.game.phase !== prevGame.phase) {
+       if (roomMsg.game.phase === PHASES.ROUND_OVER) sound.playRoundOver();
+-      if (roomMsg.game.phase === PHASES.GAME_OVER) sound.playWin();
++      if (roomMsg.game.phase === PHASES.GAME_OVER) {
++        if (roomMsg.game.winners.includes(roomMsg.myPlayerId)) sound.playWin();
++        else sound.playRoundOver();
++      }
+     }
+     appState.currentViewState = roomMsg.game;
+     renderGameTable(roomMsg.game, roomMsg);
+@@ -1625,6 +1659,16 @@ function renderGameTable(game, mpRoom) {
+   }
+ 
+   appState.prevRenderedGame = game;
++  if (handedToMe && appState.mode === 'multi') sound.playYourTurn();
++  erlebnis.nachZeichnen({
++    vorher: prevGame,
++    game,
++    meId: me.id,
++    dauer: animDurationMs,
++    roh: appState.mode === 'single' ? appState.spRawState : null,
++    zelle: tableAnimResolver.getCellEl,
++    stapel: tableAnimResolver.getDeckEl,
++  });
+ 
+   // My bar stats
+   $('my-name-label').innerHTML = formatPlayerNameWithSelf(me.name, true);
+@@ -1656,8 +1700,16 @@ function renderGameTable(game, mpRoom) {
+     const key = `${game.phase}:${game.roundNumber}`;
+     if (appState.shownSummaryKey !== key) {
+       appState.shownSummaryKey = key;
+-      renderSummaryModal(game, mpRoom, me.id);
+-      openModal('modal-summary');
++      // Leave the revealed cards visible for a moment before the result covers them
++      const showResult = () => {
++        const current = appState.currentViewState;
++        if (appState.shownSummaryKey !== key || appState.view !== 'game' || current?.phase !== game.phase) return;
++        renderSummaryModal(current, appState.mode === 'multi' ? appState.mpRoom : null, me.id);
++        openModal('modal-summary');
++        erlebnis.ergebnisGeoeffnet(current, me.id);
++      };
++      if (prevGame) setTimeout(showResult, erlebnis.pauseVorErgebnis(animDurationMs));
++      else showResult();
+     } else if (appState.mode === 'multi' && !$('modal-summary').classList.contains('hidden')) {
+       renderSummaryModal(game, mpRoom, me.id);
+     }
+@@ -1952,11 +2004,11 @@ function processActionFeedback(events, isHuman) {
+     } else if (ev.type === 'column_cleared') {
+       sound.playTriple();
+       if (isHuman && appState.mode === 'single') recordSingleplayerTriple();
+-      showToast('Drilling abgeräumt! −Spalte', 1800);
+     } else if (ev.type === 'round_over') {
+       sound.playRoundOver();
+     } else if (ev.type === 'game_over') {
+-      sound.playWin();
++      if (ev.winners.includes('me')) sound.playWin();
++      else sound.playRoundOver();
+     }
+   }
+ }
+@@ -2045,7 +2097,9 @@ function renderSummaryModal(game, mpRoom, myId) {
+       : 'Alle Karten wurden aufgedeckt und gezählt.';
+   }
+ 
+-  bodyEl.innerHTML = buildScoreTableHtml(game, myId, true);
++  bodyEl.innerHTML =
++    buildScoreTableHtml(game, myId, true) +
++    erlebnis.ergebnisExtras(game, myId, appState.mode === 'single' ? appState.spRawState : null);
+ 
+   if (isOver && appState.mode === 'single' && appState.spLastSkillChange) {
+     const ch = appState.spLastSkillChange;
+@@ -2101,7 +2155,7 @@ function renderSummaryModal(game, mpRoom, myId) {
+         appState.prevRenderedGame = null;
+         appState.prevMyBoardSnap = null;
+         appState.lastFinalRoundShownKey = null;
+-        startNewRound(appState.spRawState);
++        startNewRound(appState.spRawState, deckRng(appState.spRawState.tagesrunde, appState.spRawState.roundNumber + 1));
+         syncSingleplayerView();
+         scheduleSingleplayerBots();
+       });
+@@ -2146,7 +2200,7 @@ function renderScoreboardModal() {
+   const game = appState.currentViewState;
+   if (!game) return;
+   const myId = appState.mode === 'multi' ? appState.mpRoom?.myPlayerId : 'me';
+-  $('modal-scoreboard-body').innerHTML = buildScoreTableHtml(game, myId, true);
++  $('modal-scoreboard-body').innerHTML = buildScoreTableHtml(game, myId, true) + erlebnis.verlauf(game, myId);
+ }
+ 
+ function openStatsView() {
+@@ -2520,7 +2574,7 @@ function bindEvents() {
+ 
+   $('btn-start-single').addEventListener('click', () => {
+     sound.playTap();
+-    startSingleplayerGame();
++    confirmReplaceSavedGame(() => startSingleplayerGame());
+   });
+ 
+   // Multiplayer Screen (5-Box Code, Paste, Create, Join)
+@@ -2743,6 +2797,7 @@ function init() {
+   applyTheme(localStorage.getItem(THEME_KEY) || 'dark');
+   updateSoundButtons();
+   bindEvents();
++  erlebnis.initErlebnis({ startDaily: startDailyGame, showToast, confirm: openConfirmModal });
+   refreshHomeIdentityAndBanners();
+   renderSingleplayerSetup();
+   updateOnlineIndicator();
