@@ -37,6 +37,8 @@ CARD_DISTRIBUTION: tuple[tuple[int, int], ...] = (
 )
 
 TOTAL_DECK_CARDS: int = 150
+MIN_PLAYERS: int = 2
+MAX_PLAYERS: int = 8
 DECK_EXPECTED_VALUE: float = 760.0 / 150.0  # 5.066666...
 
 COLUMNS: tuple[tuple[int, int, int], ...] = (
@@ -209,12 +211,19 @@ def create_game_state(
                 )
             )
 
+    if not MIN_PLAYERS <= len(player_objs) <= MAX_PLAYERS:
+        raise ValueError(f"Skyjo needs {MIN_PLAYERS} to {MAX_PLAYERS} players, got {len(player_objs)}.")
+    if len({p.id for p in player_objs}) != len(player_objs):
+        raise ValueError("Player ids must be unique.")
+
     state = GameState(settings=norm, players=player_objs)
     start_new_round(state, rng)
     return state
 
 
 def start_new_round(state: GameState, rng: RngFn = _default_rng) -> GameState:
+    if state.round_number > 0 and state.phase != Phase.ROUND_OVER:
+        raise ValueError("A new round can only start after the previous round is over.")
     state.round_number += 1
     state.deck = create_deck(rng)
     state.discard_pile = []
@@ -299,6 +308,10 @@ def _resolve_starting_player(state: GameState, rng: RngFn = _default_rng) -> int
     return candidates[min(pick, len(candidates) - 1)]
 
 
+def _is_cell_index(value: Any) -> bool:
+    return type(value) is int and 0 <= value < 12
+
+
 def apply_action(
     state: GameState,
     player_id: str,
@@ -319,7 +332,7 @@ def apply_action(
         if player.setup_flips_done >= 2:
             return {"ok": False, "error": "Already flipped 2 initial cards.", "events": []}
         idx = action.cell_index
-        if idx is None or not (0 <= idx < 12):
+        if not _is_cell_index(idx):
             return {"ok": False, "error": "Invalid cell index.", "events": []}
         cell = player.board[idx]
         if cell.removed or cell.revealed:
@@ -396,7 +409,7 @@ def apply_action(
         if action.type != "flip_card":
             return {"ok": False, "error": "Must flip one hidden card.", "events": []}
         idx = action.cell_index
-        if idx is None or not (0 <= idx < 12):
+        if not _is_cell_index(idx):
             return {"ok": False, "error": "Invalid cell index.", "events": []}
         cell = player.board[idx]
         if cell.removed or cell.revealed:
@@ -421,7 +434,7 @@ def _execute_swap(
     events: list[dict[str, Any]],
 ) -> dict[str, Any]:
     player = state.players[player_index]
-    if cell_index is None or not (0 <= cell_index < 12):
+    if not _is_cell_index(cell_index):
         return {"ok": False, "error": "Invalid cell index.", "events": []}
     cell = player.board[cell_index]
     if cell.removed:
