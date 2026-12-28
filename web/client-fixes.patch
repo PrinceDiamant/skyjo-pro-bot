@@ -1,0 +1,111 @@
+diff --git a/js/app.js b/js/app.js
+index b13af1a..7ef4a3c 100644
+--- a/js/app.js
++++ b/js/app.js
+@@ -160,6 +160,11 @@ function setView(viewName, { recordPrev = true } = {}) {
+   }
+   appState.view = viewName;
+ 
++  // One extra history entry while away from home, so the phone's back button stays in the app
++  if (viewName !== 'home' && !history.state?.skyjo) {
++    history.pushState({ skyjo: true }, '');
++  }
++
+   for (const el of document.querySelectorAll('.view')) {
+     el.classList.toggle('active', el.id === `view-${viewName}`);
+   }
+@@ -185,6 +190,27 @@ function setView(viewName, { recordPrev = true } = {}) {
+   }
+ }
+ 
++const BACK_BUTTONS = {
++  'sp-setup': 'btn-sp-back',
++  online: 'btn-online-back',
++  lobby: 'btn-lobby-leave',
++  game: 'btn-game-exit',
++  stats: 'btn-stats-back',
++  rules: 'btn-rules-back',
++};
++
++function handleBrowserBack() {
++  if (appState.view === 'home') return;
++  history.pushState({ skyjo: true }, '');
++  const openModals = document.querySelectorAll('.modal-backdrop:not(.hidden)');
++  const topModal = openModals[openModals.length - 1];
++  if (topModal && topModal.id !== 'modal-summary') {
++    closeModal(topModal.id);
++  } else if (!topModal) {
++    $(BACK_BUTTONS[appState.view])?.click();
++  }
++}
++
+ function showToast(message, durationMs = 2400) {
+   const el = $('toast');
+   if (!el) return;
+@@ -716,6 +742,14 @@ function syncSingleplayerView() {
+     }
+   }
+ 
++  // Save after every move: phones may close the tab at any time
++  if (sanitized.phase !== PHASES.GAME_OVER) {
++    saveSavedSingleplayerGame({
++      state: appState.spRawState,
++      recordedRound: appState.spRecordedRound,
++    });
++  }
++
+   renderGameTable(sanitized, null);
+ }
+ 
+@@ -1570,6 +1604,8 @@ function renderGameTable(game, mpRoom) {
+     }, holdMs);
+   } else {
+     renderTurnBanner(game, me, isMyTurn, mpRoom);
++    // Without an animation (reduced motion) nothing else would unlock the piles again
++    if (handedToMe) renderPilesStage(game, isMyTurn);
+   }
+ 
+   // Dramatic center flash banner when anyone triggers the final round
+@@ -1917,7 +1953,7 @@ function processActionFeedback(events, isHuman) {
+       sound.playTriple();
+       if (isHuman && appState.mode === 'single') recordSingleplayerTriple();
+       showToast('Drilling abgeräumt! −Spalte', 1800);
+-    } else if (ev.type === 'round_ended') {
++    } else if (ev.type === 'round_over') {
+       sound.playRoundOver();
+     } else if (ev.type === 'game_over') {
+       sound.playWin();
+@@ -2685,6 +2721,7 @@ function bindEvents() {
+       verifyAndRecoverMultiplayerRoom();
+     }
+   });
++  window.addEventListener('popstate', handleBrowserBack);
+   window.addEventListener('pageshow', (e) => {
+     if (e.persisted) {
+       verifyAndRecoverMultiplayerRoom();
+diff --git a/js/bot.js b/js/bot.js
+index 2e09709..57e141f 100644
+--- a/js/bot.js
++++ b/js/bot.js
+@@ -1096,7 +1096,9 @@ export function buildGodmodeContext(state, playerIndex, cfg, hiddenVal) {
+   const player = state.players[playerIndex];
+   const isFinalTurn = state.roundEnderIndex !== null;
+   const numPlayers = state.players.length;
+-  const nextPlayer = state.players[(playerIndex + 1) % numPlayers];
++  // On the round's last turn nobody can use our discard, so there is nothing to deny
++  const isLastTurnOfRound = isFinalTurn && state.finalTurnsRemaining === 1;
++  const nextPlayer = isLastTurnOfRound ? null : state.players[(playerIndex + 1) % numPlayers];
+   const hiddenCount = countHiddenCards(player.board);
+ 
+   const w2 = !isFinalTurn && cfg.twoPlyWeight > 0 ? cfg.twoPlyWeight : 0;
+@@ -1283,7 +1285,9 @@ export function chooseBotAction(state, playerId, difficulty = 'medium', rng = Ma
+ 
+   const isFinalTurn = state.roundEnderIndex !== null;
+   const numPlayers = state.players.length;
+-  const nextPlayer = state.players[(playerIndex + 1) % numPlayers];
++  // On the round's last turn nobody can use our discard, so there is nothing to deny
++  const isLastTurnOfRound = isFinalTurn && state.finalTurnsRemaining === 1;
++  const nextPlayer = isLastTurnOfRound ? null : state.players[(playerIndex + 1) % numPlayers];
+   const hiddenCount = countHiddenCards(player.board);
+ 
+   const matchCtx = analyzeMatchContext(state, playerIndex, cfg, DECK_EXPECTED_VALUE);
