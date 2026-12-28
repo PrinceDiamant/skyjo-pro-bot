@@ -1481,7 +1481,9 @@ def choose_bot_action(
 
     is_final_turn = state.round_ender_index is not None
     num_players = len(state.players)
-    next_player = state.players[(player_index + 1) % num_players]
+    # On the round's last turn nobody can use our discard, so there is nothing to deny.
+    is_last_turn_of_round = is_final_turn and state.final_turns_remaining == 1
+    next_player = None if is_last_turn_of_round else state.players[(player_index + 1) % num_players]
     hidden_count = count_hidden_cards(player.board)
 
     match_ctx = _analyze_match_context(state, player_index, cfg, DECK_EXPECTED_VALUE)
@@ -1493,7 +1495,7 @@ def choose_bot_action(
     gamma = cfg.three_ply_gamma if (not is_final_turn and cfg.three_ply_gamma > 0.0) else 0.0
     exact_dw = (
         cfg.exact_denial_weight / max(1, num_players - 1)
-        if (cfg.exact_denial_weight > 0.0 and next_player.id != player.id)
+        if (cfg.exact_denial_weight > 0.0 and next_player is not None and next_player.id != player.id)
         else 0.0
     )
     use_exact_eg = (not is_final_turn) and hidden_count == 1 and cfg.use_exact_endgame
