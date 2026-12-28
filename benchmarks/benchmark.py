@@ -39,6 +39,7 @@ TEXTBOOK_BASELINE = BotConfig(
     early_flip_bonus=0.0,
     high_pair_build_scale=0.0,
     high_pair_break_scale=0.0,
+    pair_third_slot_rate=0.0,
     triple_awareness=1.0,
     avoid_negative_triple=True,
     use_endgame_control=True,
